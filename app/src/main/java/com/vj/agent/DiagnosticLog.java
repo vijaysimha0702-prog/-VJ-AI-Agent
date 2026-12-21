@@ -13,6 +13,35 @@ final class DiagnosticLog {
     static final int LIMIT=300;
     static boolean enabled(Context c){return c.getSharedPreferences("diagnostic_options",0).getBoolean("enabled",true);}
     static void setEnabled(Context c,boolean enabled){c.getSharedPreferences("diagnostic_options",0).edit().putBoolean("enabled",enabled).commit();}
+    static final class Trace {
+        final Context app;
+        final String run,feature;
+        final long start=android.os.SystemClock.elapsedRealtime();
+        Trace(Context c,String id,String feature){
+            this.app=c.getApplicationContext();this.run=id;this.feature=feature;
+        }
+        void log(String event,String reason){
+            record(app,run,feature,event,reason,android.os.SystemClock.elapsedRealtime()-start);
+        }
+        void fail(Throwable t){log("ERROR",failureCode(t));}
+    }
+    static Trace start(Context c,String id,String feature){
+        Trace trace=new Trace(c,id,feature);trace.log("STARTED","service");return trace;
+    }
+    static String failureCode(Throwable t){
+        Throwable cause=t;
+        for(int i=0;i<5&&cause.getCause()!=null&&cause.getCause()!=cause;i++)cause=cause.getCause();
+        String code=cause.getClass().getSimpleName();
+        String message=cause.getMessage();
+        if(message!=null&&message.matches("(Model server|Media endpoint) returned HTTP [1-5][0-9]{2}"))
+            code+=".HTTP_"+message.substring(message.length()-3);
+        for(StackTraceElement f:cause.getStackTrace()){
+            if(f.getClassName().startsWith("com.vj.agent.")){
+                code+="."+f.getClassName().substring(13).replace('$','_')+"."+f.getLineNumber();break;
+            }
+        }
+        return token(code);
+    }
     static String id(){return UUID.randomUUID().toString();}
     private static String token(String s){return s!=null&&s.matches("[A-Za-z0-9_.:-]{1,96}")?s:"redacted";}
     static synchronized JSONArray entries(Context c){
@@ -39,12 +68,18 @@ final class DiagnosticLog {
     static synchronized void clear(Context c){PrivateStore.remove(c,KEY);}
     static String report(Context c){
         try{
-            JSONObject out=new JSONObject().put("schema","vj-test-report-v1").put("exported_at",Instant.now().toString())
+            JSONArray events=entries(c);
+            JSONObject counts=new JSONObject();
+            for(int i=0;i<events.length();i++){
+                String name=events.getJSONObject(i).optString("event");
+                counts.put(name,counts.optInt(name)+1);
+            }
+            JSONObject out=new JSONObject().put("schema","vj-test-report-v2").put("exported_at",Instant.now().toString())
               .put("version",c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName)
               .put("edition",BuildConfig.OFFLINE_ONLY?"offline":"online-capable")
               .put("cart_automation_available",BuildConfig.CART_ENABLED).put("device_model",Build.MODEL)
               .put("android_sdk",Build.VERSION.SDK_INT).put("event_limit",LIMIT).put("automatic_content","metadata_only")
-              .put("events",entries(c));return out.toString(2);
+              .put("logging_enabled",enabled(c)).put("event_counts",counts).put("events",events);return out.toString(2);
         }catch(Exception e){return "{\"error\":\"report_unavailable\"}";}
     }
     /** Convert only known app-authored cart messages to fixed, non-personal reason codes. */

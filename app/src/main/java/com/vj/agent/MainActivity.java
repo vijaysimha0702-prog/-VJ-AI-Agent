@@ -38,63 +38,66 @@ public class MainActivity extends Activity {
     String diagnosticRun="",diagnosticFeature="app",pendingReport;long diagnosticStarted;
     void beginDiagnostic(String feature){diagnosticRun=DiagnosticLog.id();diagnosticFeature=feature;diagnosticStarted=SystemClock.elapsedRealtime();diagnostic("STARTED","user_action");}
     void diagnostic(String event,String detail){if(!diagnosticRun.isEmpty())DiagnosticLog.record(this,diagnosticRun,diagnosticFeature,event,detail,SystemClock.elapsedRealtime()-diagnosticStarted);}
-    void diagnosticError(Throwable e){diagnostic("ERROR",e.getClass().getSimpleName());}
+    void diagnosticError(Throwable e){diagnostic("ERROR",DiagnosticLog.failureCode(e));}
     void diagnosticsMenu(){
         String[] options={"View / export report","Add test note",DiagnosticLog.enabled(this)?"Pause automatic logging":"Resume automatic logging","Clear test log"};
         new AlertDialog.Builder(this).setTitle("Local test diagnostics").setItems(options,(dialog,which)->{
             if(which==0)previewDiagnosticReport();
             else if(which==1){
                 EditText note=new EditText(this);note.setHint("What did you test? Expected vs actual");note.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});note.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);note.setSaveEnabled(false);
-                new AlertDialog.Builder(this).setTitle("Add a test note").setMessage("Saved locally and included in exports. Do not enter passwords, OTPs, personal IDs or other sensitive information.").setView(note).setNegativeButton("Cancel",null).setPositiveButton("Save note",(a,b)->Toast.makeText(this,DiagnosticLog.note(this,diagnosticRun.isEmpty()?DiagnosticLog.id():diagnosticRun,note.getText().toString().trim())?"Test note saved":"Note not saved",0).show()).show();
+                new AlertDialog.Builder(this).setTitle("Add a test note").setMessage("Saved locally and included in exports. Do not enter passwords, OTPs, personal IDs or other sensitive information.").setView(note).setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Save note",(a,b)->Toast.makeText(this,DiagnosticLog.note(this,diagnosticRun.isEmpty()?DiagnosticLog.id():diagnosticRun,note.getText().toString().trim())?"Test note saved":"Note not saved",0).show()).show();
             }else if(which==2){DiagnosticLog.setEnabled(this,!DiagnosticLog.enabled(this));Toast.makeText(this,DiagnosticLog.enabled(this)?"Test logging resumed":"Test logging paused",0).show();}
-            else new AlertDialog.Builder(this).setTitle("Clear all test logs?").setNegativeButton("Cancel",null).setPositiveButton("Clear",(a,b)->{DiagnosticLog.clear(this);pendingReport=null;Toast.makeText(this,"Test log cleared",0).show();}).show();
+            else new AlertDialog.Builder(this).setTitle("Clear all test logs?").setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Clear",(a,b)->{DiagnosticLog.clear(this);pendingReport=null;Toast.makeText(this,"Test log cleared",0).show();}).show();
         }).show();
     }
     void previewDiagnosticReport(){
         String snapshot=DiagnosticLog.report(this);ScrollView viewer=new ScrollView(this);TextView text=tv(snapshot,12,TEXT);text.setTextIsSelectable(true);text.setPadding(d(14),d(10),d(14),d(10));viewer.addView(text);
         new AlertDialog.Builder(this).setTitle("Review test report before sharing").setMessage("Automatic events contain metadata only. Your manually entered notes and device model are included. Export is unencrypted; choose local storage and share only if you approve.").setView(viewer)
-            .setNegativeButton("Cancel",null).setPositiveButton("Save report",(a,b)->{
+            .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Save report",(a,b)->{
                 saveDiagnosticReport(snapshot);
             }).show();
     }
     void saveDiagnosticReport(String snapshot){
-        pendingReport=snapshot;
+        diagnostic("EXPORT_REQUEST","report");pendingReport=snapshot;
         try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-test-report.json"),48);}
-        catch(Exception e){pendingReport=null;Toast.makeText(this,"No document picker",0).show();}
+        catch(Exception e){diagnosticError(e);pendingReport=null;Toast.makeText(this,"No document picker",0).show();}
     }
     final DateTimeFormatter fmt=DateTimeFormatter.ofPattern("EEE, d MMM • h:mm a",Locale.ENGLISH);
     @Override public void onCreate(Bundle b){
         super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        try{history=new JSONArray(privateRead("history","[]"));}catch(Exception ignored){}
+        beginDiagnostic("app");
+        try{history=new JSONArray(privateRead("history","[]"));}catch(Exception ignored){diagnosticError(ignored);}
         speak=getPreferences(0).getBoolean("speak",false);imageModel=privateRead("imageModel","");audioModel=privateRead("audioModel","");
         String endpoint=privateRead("endpoint",""),model=privateRead("model","");
         remote=BuildConfig.OFFLINE_ONLY?new RemoteAi("","",""):new RemoteAi(endpoint,model,"");
-        try { nano=(AiEngine)Class.forName("com.vj.agent.NanoAi").getDeclaredConstructor().newInstance(); } catch(Throwable ignored) {}
+        try { nano=(AiEngine)Class.forName("com.vj.agent.NanoAi").getDeclaredConstructor().newInstance(); } catch(Throwable ignored) {diagnostic("ENGINE_INIT",ignored instanceof ClassNotFoundException?"not_bundled":DiagnosticLog.failureCode(ignored));}
         ReminderStore.channel(this);
         buildUI();
-        beginDiagnostic("app");diagnostic("READY",BuildConfig.OFFLINE_ONLY?"offline":"online_capable");
+        diagnostic("READY",BuildConfig.OFFLINE_ONLY?"offline":"online_capable");
         if(speak)initLocalTts();
         checkModel(false);
     }
     String privateRead(String key,String fallback){return PrivateStore.migrate(this,getPreferences(0),key,"activity."+key,fallback);}
-    boolean privateWrite(String key,String value){boolean ok=PrivateStore.put(this,"activity."+key,value);if(!ok)Toast.makeText(this,"Private storage unavailable; not saved",Toast.LENGTH_LONG).show();return ok;}
+    boolean privateWrite(String key,String value){boolean ok=PrivateStore.put(this,"activity."+key,value);if(!ok){diagnostic("ERROR","encrypted_write_failed");Toast.makeText(this,"Private storage unavailable; not saved",Toast.LENGTH_LONG).show();}return ok;}
     void privateRemove(String key){getPreferences(0).edit().remove(key).commit();PrivateStore.remove(this,"activity."+key);}
     void initLocalTts(){
         if(tts!=null)return;
+        DiagnosticLog.Trace voice=DiagnosticLog.start(this,diagnosticRun,"speech_output");
         tts=new TextToSpeech(this,result->{
             if(destroyed||tts==null)return;
             if(result==TextToSpeech.SUCCESS){
                 try{java.util.Set<android.speech.tts.Voice> voices=tts.getVoices();
-                    if(voices!=null){android.speech.tts.Voice current=tts.getVoice();if(current!=null&&!current.isNetworkConnectionRequired()){localTtsReady=true;return;}
+                    if(voices!=null){android.speech.tts.Voice current=tts.getVoice();if(current!=null&&!current.isNetworkConnectionRequired()){localTtsReady=true;voice.log("READY","offline_voice");return;}
                         for(android.speech.tts.Voice voice:voices)if(!voice.isNetworkConnectionRequired()&&voice.getLocale().getLanguage().equals(Locale.getDefault().getLanguage())){localTtsReady=tts.setVoice(voice)==TextToSpeech.SUCCESS;break;}}
-                }catch(Exception ignored){}
+                }catch(Exception ignored){voice.fail(ignored);return;}
             }
+            voice.log(localTtsReady?"READY":"UNAVAILABLE","tts_status_"+result);
         });
     }
     void wipePrivateData(){
         if(busy){Toast.makeText(this,"Wait for the current request",0).show();return;}
         new AlertDialog.Builder(this).setTitle("Delete all VJ data?").setMessage("This clears local chats, memory, reminders, model settings, test logs and unsaved attachments. Files already exported and data shared with other apps are not deleted.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Delete all",(a,b)->{
+            .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Delete all",(a,b)->{
                 if(CartAccessibilityService.connected!=null)CartAccessibilityService.connected.onInterrupt();
                 if(localRecognizer!=null){localRecognizer.destroy();localRecognizer=null;}
                 if(tts!=null){tts.stop();tts.shutdown();tts=null;}localTtsReady=false;
@@ -115,7 +118,7 @@ public class MainActivity extends Activity {
         TextView logo=tv("VJ",22,BG);logo.setTypeface(null,Typeface.BOLD);logo.setGravity(Gravity.CENTER);logo.setBackground(shape(GREEN,16,0));header.addView(logo,new LinearLayout.LayoutParams(d(52),d(52)));
         LinearLayout names=column();names.setPadding(d(12),0,d(4),0);TextView title=tv(BuildConfig.CART_ENABLED?(BuildConfig.OFFLINE_ONLY?"VJ Agent Private":"VJ Agent"):"VJ Private Starter",23,TEXT);title.setTypeface(null,Typeface.BOLD);names.addView(title);
         status=tv("Checking on-device AI…",12,DIM);names.addView(status);header.addView(names,new LinearLayout.LayoutParams(0,-2,1));
-        header.addView(pill("•••",PANEL,TEXT,this::settings));root.addView(header);
+        header.addView(pill("Logs",PANEL,GREEN,this::diagnosticsMenu));header.addView(pill("•••",PANEL,TEXT,this::settings));root.addView(header);
         modelChip=pill("AI status / setup",PANEL,GREEN,()->checkModel(true));LinearLayout.LayoutParams mcp=new LinearLayout.LayoutParams(-1,-2);mcp.topMargin=d(13);root.addView(modelChip,mcp);
         scroll=new ScrollView(this);scroll.setFillViewport(true);messages=column();messages.setPadding(0,d(14),0,d(14));scroll.addView(messages);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         if(history.length()==0){
@@ -141,15 +144,21 @@ public class MainActivity extends Activity {
     void append(String text,boolean user){
         if(history.length()==0)messages.removeAllViews();
         try{JSONObject o=new JSONObject();o.put("text",text);o.put("user",user);history.put(o);while(history.length()>80)history.remove(0);privateWrite("history",history.toString());}catch(Exception ignored){}
-        bubble(text,user);if(!user){lastReply=text;diagnostic("RESPONSE_SHOWN","text_not_recorded");}if(!user&&speak&&tts!=null&&localTtsReady)tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"vj-"+(++speechGeneration));
+        bubble(text,user);if(!user){lastReply=text;diagnostic("RESPONSE_SHOWN","text_not_recorded");}if(!user&&speak){
+            if(tts==null||!localTtsReady)diagnostic("UNAVAILABLE","offline_speech_output");
+            else diagnostic(tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"vj-"+(++speechGeneration))==TextToSpeech.SUCCESS?"QUEUED":"ERROR","speech_output");
+        }
     }
     void settings(){
         String[] options={"Show reminders","Check / download AI model",speak?"Turn voice replies off":"Turn voice replies on","Clear chat","Connect AI model","Save last response as text","About privacy","Media model settings","Save last generated image","Export last response as Word","Export last response as PDF","Delete all local private data","Local test diagnostics"};
-        new AlertDialog.Builder(this).setTitle("VJ settings").setItems(options,(a,i)->{switch(i){
+        new AlertDialog.Builder(this).setTitle("VJ settings").setItems(options,(a,i)->{if(i!=12&&i!=11)beginDiagnostic(switch(i){
+            case 0->"reminder_list";case 1->"model_setup";case 2->"speech_output";case 3->"history_clear";
+            case 4->"provider_setup";case 5->"export_text";case 6->"privacy";case 7->"media_setup";
+            case 8->"export_image";case 9->"export_word";case 10->"export_pdf";default->"settings";});switch(i){
             case 0 -> showReminders();
             case 1 -> checkModel(true);
-            case 2 -> {speak=!speak;getPreferences(0).edit().putBoolean("speak",speak).apply();if(speak)initLocalTts();else if(tts!=null)tts.stop();Toast.makeText(this,speak?"Only installed offline voices will be used":"Voice replies off",Toast.LENGTH_SHORT).show();}
-            case 3 -> new AlertDialog.Builder(this).setTitle("Clear local chat history?").setNegativeButton("Cancel",null).setPositiveButton("Clear",(x,y)->{if(busy){Toast.makeText(this,"Wait for the current response",0).show();return;}history=new JSONArray();privateRemove("history");messages.removeAllViews();append("Ready for a fresh conversation.",false);}).show();
+            case 2 -> {speak=!speak;getPreferences(0).edit().putBoolean("speak",speak).apply();diagnostic("CHANGED",speak?"speech_enabled":"speech_disabled");if(speak)initLocalTts();else if(tts!=null)tts.stop();Toast.makeText(this,speak?"Only installed offline voices will be used":"Voice replies off",Toast.LENGTH_SHORT).show();}
+            case 3 -> new AlertDialog.Builder(this).setTitle("Clear local chat history?").setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Clear",(x,y)->{if(busy){Toast.makeText(this,"Wait for the current response",0).show();return;}history=new JSONArray();privateRemove("history");diagnostic("REMOVED","history");messages.removeAllViews();append("Ready for a fresh conversation.",false);}).show();
             case 4 -> configureModel();
             case 5 -> exportReply();
             case 7 -> configureMedia();
@@ -162,22 +171,22 @@ public class MainActivity extends Activity {
         }}).show();
     }
     void voice(){
-        if(busy)return;beginDiagnostic("voice");
+        if(busy){diagnostic("BLOCKED","busy");return;}beginDiagnostic("voice");
         if(!BuildConfig.CART_ENABLED){diagnostic("BLOCKED","starter_no_microphone");append("The private starter does not have microphone permission. Type your request.",false);return;}
         if(Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},61);return;
+                diagnostic("PERMISSION_REQUEST","system_dialog");requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},61);return;
             }
             startPrivateVoice();return;
         }
         if(BuildConfig.OFFLINE_ONLY){diagnostic("UNAVAILABLE","no_local_recognizer");append("On-device voice recognition is unavailable. Type your request; audio will not be sent to a network service.",false);return;}
         new AlertDialog.Builder(this).setTitle("Use external voice provider?").setMessage("Your installed speech provider may send audio to its servers. You can cancel and type instead.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Use voice provider",(a,b)->externalVoice()).show();
+            .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Use voice provider",(a,b)->externalVoice()).show();
     }
     void externalVoice(){
         if(BuildConfig.OFFLINE_ONLY)return;
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak to VJ");i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-        try{startActivityForResult(i,40);}catch(ActivityNotFoundException e){append("Voice recognition isn't installed. You can type your request.",false);}
+        try{startActivityForResult(i,40);}catch(ActivityNotFoundException e){diagnosticError(e);append("Voice recognition isn't installed. You can type your request.",false);}
     }
     void startPrivateVoice(){
         if(!BuildConfig.CART_ENABLED||Build.VERSION.SDK_INT<31)return;
@@ -201,24 +210,25 @@ public class MainActivity extends Activity {
     void stopPrivateVoice(){if(localRecognizer!=null){localRecognizer.destroy();localRecognizer=null;}checkModel(false);}
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
-        if(req==48){String snapshot=pendingReport;pendingReport=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&snapshot!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8));Toast.makeText(this,"Report saved. Share it only if you approve.",Toast.LENGTH_LONG).show();}catch(Exception e){Toast.makeText(this,"Report save failed",0).show();}}return;}
+        if(req==48){if(result!=RESULT_OK)diagnostic("CANCELLED","export_report");String snapshot=pendingReport;pendingReport=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&snapshot!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8));diagnostic("WRITE_ACCEPTED","request_"+req);Toast.makeText(this,"Report saved. Share it only if you approve.",Toast.LENGTH_LONG).show();}catch(Exception e){diagnosticError(e);Toast.makeText(this,"Report save failed",0).show();}}return;}
+        if(result==RESULT_OK&&data==null)diagnostic("ERROR","missing_result_payload");
         if(req==40||req==42||req==44||req==43||req==45||req==46||req==47)diagnostic(result==RESULT_OK?"ACTIVITY_RETURNED":"CANCELLED","request_"+req);
         if(req==44&&result==RESULT_OK&&data!=null&&data.getExtras()!=null){
-            Object snap=data.getExtras().get("data");if(snap instanceof Bitmap image){clearAttachment();ByteArrayOutputStream out=new ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,90,out);attachmentImage=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);attachmentName="Camera image";attachmentLabel.setText(attachmentName);}return;
+            Object snap=data.getExtras().get("data");if(snap instanceof Bitmap image){diagnostic("LOADED","camera_thumbnail");clearAttachment();ByteArrayOutputStream out=new ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,90,out);attachmentImage=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);attachmentName="Camera image";attachmentLabel.setText(attachmentName);}return;
         }
         if(req==42&&result==RESULT_OK&&data!=null&&data.getData()!=null){loadAttachment(data.getData());return;}
-        if((req==46||req==47)&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(req==46)DocumentExport.word(out,lastReply);else DocumentExport.pdf(out,lastReply);Toast.makeText(this,"Document saved",0).show();}catch(Exception e){Toast.makeText(this,"Document export failed",0).show();}return;}
-        if(req==45&&result==RESULT_OK&&data!=null&&data.getData()!=null&&lastImage!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(lastImage);Toast.makeText(this,"Image saved",0).show();}catch(Exception e){Toast.makeText(this,"Image save failed",0).show();}return;}
-        if(req==43&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(lastReply.getBytes(java.nio.charset.StandardCharsets.UTF_8));Toast.makeText(this,"Response saved",0).show();}catch(Exception e){Toast.makeText(this,"Could not save response",0).show();}return;}
-        if(req==40&&result==RESULT_OK&&data!=null){ArrayList<String> choices=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(choices!=null&&!choices.isEmpty()){input.setText(choices.get(0));input.setSelection(input.length());}}
+        if((req==46||req==47)&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(req==46)DocumentExport.word(out,lastReply);else DocumentExport.pdf(out,lastReply);diagnostic("WRITE_ACCEPTED","request_"+req);Toast.makeText(this,"Document saved",0).show();}catch(Exception e){diagnosticError(e);Toast.makeText(this,"Document export failed",0).show();}return;}
+        if(req==45&&result==RESULT_OK&&data!=null&&data.getData()!=null&&lastImage!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(lastImage);diagnostic("WRITE_ACCEPTED","request_"+req);Toast.makeText(this,"Image saved",0).show();}catch(Exception e){diagnosticError(e);Toast.makeText(this,"Image save failed",0).show();}return;}
+        if(req==43&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(lastReply.getBytes(java.nio.charset.StandardCharsets.UTF_8));diagnostic("WRITE_ACCEPTED","request_"+req);Toast.makeText(this,"Response saved",0).show();}catch(Exception e){diagnosticError(e);Toast.makeText(this,"Could not save response",0).show();}return;}
+        if(req==40&&result==RESULT_OK&&data!=null){ArrayList<String> choices=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(choices!=null&&!choices.isEmpty()){diagnostic("RESULT","voice_transcript_received");input.setText(choices.get(0));input.setSelection(input.length());}}
     }
     void camera(){
-        if(busy)return;beginDiagnostic("camera");try{startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),44);}catch(Exception e){append("No camera activity available.",false);}
+        if(busy){diagnostic("BLOCKED","busy");return;}beginDiagnostic("camera");try{startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),44);}catch(Exception e){diagnosticError(e);append("No camera activity available.",false);}
     }
     void attach() {
-        if(busy)return;beginDiagnostic("attachment");Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        if(busy){diagnostic("BLOCKED","busy");return;}beginDiagnostic("attachment");Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","audio/*","video/*","text/*","application/json","application/xml","application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation"});
-        try{startActivityForResult(i,42);}catch(Exception e){append("No file picker is available.",false);}
+        try{startActivityForResult(i,42);}catch(Exception e){diagnosticError(e);append("No file picker is available.",false);}
     }
     void clearAttachment(){attachmentName="";attachmentText="";attachmentImage="";attachmentAudio=null;attachmentAudioType="";if(attachmentLabel!=null)attachmentLabel.setText("");}
     void loadAttachment(Uri uri){
@@ -263,71 +273,72 @@ public class MainActivity extends Activity {
             attachmentName=name;attachmentLabel.setText(name);diagnostic("LOADED",attachmentAudio!=null?"audio":!attachmentImage.isEmpty()?"visual":"document");
         }catch(Exception e){diagnosticError(e);clearAttachment();append("Couldn't attach file: "+shortError(e),false);}
     }
-    void exportReply(){beginDiagnostic("export_text");if(lastReply.isEmpty()){for(int i=history.length()-1;i>=0;i--){JSONObject o=history.optJSONObject(i);if(o!=null&&!o.optBoolean("user")){lastReply=o.optString("text");break;}}}if(lastReply.isEmpty()){Toast.makeText(this,"No response to save",0).show();return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-response.txt");startActivityForResult(i,43);}
+    void exportReply(){beginDiagnostic("export_text");if(lastReply.isEmpty()){for(int i=history.length()-1;i>=0;i--){JSONObject o=history.optJSONObject(i);if(o!=null&&!o.optBoolean("user")){lastReply=o.optString("text");break;}}}if(lastReply.isEmpty()){diagnostic("UNAVAILABLE","no_reply");Toast.makeText(this,"No response to save",0).show();return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-response.txt");startActivityForResult(i,43);}
     void exportDocument(boolean word){
         beginDiagnostic(word?"export_word":"export_pdf");
         if(lastReply.isEmpty()){for(int i=history.length()-1;i>=0;i--){JSONObject o=history.optJSONObject(i);if(o!=null&&!o.optBoolean("user")){lastReply=o.optString("text");break;}}}
-        if(lastReply.isEmpty()){Toast.makeText(this,"No response to export",0).show();return;}
+        if(lastReply.isEmpty()){diagnostic("UNAVAILABLE","no_reply");Toast.makeText(this,"No response to export",0).show();return;}
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(word?"application/vnd.openxmlformats-officedocument.wordprocessingml.document":"application/pdf").putExtra(Intent.EXTRA_TITLE,word?"VJ-response.docx":"VJ-response.pdf");
-        try{startActivityForResult(i,word?46:47);}catch(Exception e){append("No document picker available.",false);}
+        try{startActivityForResult(i,word?46:47);}catch(Exception e){diagnosticError(e);append("No document picker available.",false);}
     }
     void configureModel(){
-        if(BuildConfig.OFFLINE_ONLY){append("This private build blocks external model connections. Use the on-device AI model if available.",false);return;}
+        if(BuildConfig.OFFLINE_ONLY){diagnostic("BLOCKED","offline_model_setup");append("This private build blocks external model connections. Use the on-device AI model if available.",false);return;}
         LinearLayout layout=column();layout.setPadding(d(20),d(3),d(20),0);
         TextView help=tv("Connect an OpenAI-compatible model server. A server on your own computer can run a free local model; online services may charge. The app does not include a server. The key is kept only until the app closes.",13,DIM);layout.addView(help);
         EditText endpoint=new EditText(this);endpoint.setHint("https://…/v1 or http://192.168.x.x:11434/v1");endpoint.setText(remote.endpoint);endpoint.setSingleLine(true);layout.addView(endpoint);
         EditText modelName=new EditText(this);modelName.setHint("Model ID e.g. qwen3:4b");modelName.setText(remote.model);modelName.setSingleLine(true);layout.addView(modelName);
         EditText key=new EditText(this);key.setHint("API key (optional for local server)");key.setInputType(129);key.setText(remote.key);layout.addView(key);
-        new AlertDialog.Builder(this).setTitle("AI model connection").setView(layout).setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(a,b)->{remote=new RemoteAi("","","");privateRemove("endpoint");privateRemove("model");checkModel(false);}).setPositiveButton("Connect",(a,b)->{
-            try{RemoteAi next=new RemoteAi(endpoint.getText().toString().trim(),modelName.getText().toString().trim(),key.getText().toString().trim());next.validate();remote=next;privateWrite("endpoint",remote.endpoint);privateWrite("model",remote.model);checkModel(false);append("AI connection configured. Each request requires your approval before any data is sent to "+remote.endpoint+".",false);}catch(Exception e){append("Invalid model settings: "+shortError(e),false);}
+        new AlertDialog.Builder(this).setTitle("AI model connection").setView(layout).setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setNeutralButton("Disconnect",(a,b)->{remote=new RemoteAi("","","");privateRemove("endpoint");privateRemove("model");checkModel(false);}).setPositiveButton("Connect",(a,b)->{
+            try{RemoteAi next=new RemoteAi(endpoint.getText().toString().trim(),modelName.getText().toString().trim(),key.getText().toString().trim());next.validate();remote=next;privateWrite("endpoint",remote.endpoint);privateWrite("model",remote.model);checkModel(false);append("AI connection configured. Each request requires your approval before any data is sent to "+remote.endpoint+".",false);}catch(Exception e){diagnosticError(e);append("Invalid model settings: "+shortError(e),false);}
         }).show();
     }
     void submitInput(){
-        if(busy)return;String s=input.getText().toString().trim();if(s.isEmpty())return;if(s.length()>4000){Toast.makeText(this,"Please shorten your message",0).show();return;}
+        if(busy){diagnostic("BLOCKED","busy");return;}String s=input.getText().toString().trim();if(s.isEmpty()){beginDiagnostic("composer");diagnostic("REJECTED","empty");return;}if(s.length()>4000){beginDiagnostic("composer");diagnostic("REJECTED","length_limit");Toast.makeText(this,"Please shorten your message",0).show();return;}
         String lower=s.toLowerCase(Locale.ROOT);
         String category=lower.contains("zomato")&&lower.matches(".*(cart|search|select|pick|add|order).*")?"cart":lower.startsWith("research ")?"research":lower.startsWith("generate image")||lower.startsWith("edit image")?"image":lower.startsWith("remember that ")||lower.contains("my preferences")?"memory":attachmentAudio!=null?"audio":!attachmentName.isEmpty()?"attachment":"chat_or_tool";
         beginDiagnostic(category);
         String name=attachmentName,doc=attachmentText,image=attachmentImage;byte[] audio=attachmentAudio;String audioType=attachmentAudioType;input.setText("");append(s+(name.isEmpty()?"":"\nAttached: "+name),true);clearAttachment();
-        if(audio!=null){if(BuildConfig.OFFLINE_ONLY){diagnostic("BLOCKED","offline_audio_upload");append("Audio upload is disabled in the private build.",false);return;}if(!remote.ready()||audioModel.isBlank()){append("Connect an audio-transcription-capable server and enter its audio model ID in Media model settings.",false);return;}new AlertDialog.Builder(this).setTitle("Send recording for transcription?").setMessage("The configured model server will receive the selected audio file: "+name).setNegativeButton("Cancel",null).setPositiveButton("Transcribe",(a,b)->transcribeAudio(name,audioType,audio)).show();return;}
+        if(audio!=null){if(BuildConfig.OFFLINE_ONLY){diagnostic("BLOCKED","offline_audio_upload");append("Audio upload is disabled in the private build.",false);return;}if(!remote.ready()||audioModel.isBlank()){diagnostic("UNAVAILABLE","audio_provider");append("Connect an audio-transcription-capable server and enter its audio model ID in Media model settings.",false);return;}new AlertDialog.Builder(this).setTitle("Send recording for transcription?").setMessage("The configured model server will receive the selected audio file: "+name).setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Transcribe",(a,b)->transcribeAudio(name,audioType,audio)).show();return;}
         if(s.toLowerCase(Locale.ROOT).startsWith("generate image")||s.toLowerCase(Locale.ROOT).startsWith("edit image")){
             boolean edit=s.toLowerCase(Locale.ROOT).startsWith("edit image");String prompt=s.substring(edit?10:14).trim();
             if(prompt.isEmpty()){append("Describe the image you want.",false);return;}
             if(BuildConfig.OFFLINE_ONLY||!remote.ready()||imageModel.isBlank()){diagnostic("UNAVAILABLE","image_provider_unavailable");append("Connect a compatible image model server and set its image model ID in Media model settings. Image generation is not bundled.",false);return;}
             if(edit&&image.isEmpty()){append("Attach an image before asking to edit it.",false);return;}
-            new AlertDialog.Builder(this).setTitle(edit?"Edit image with model server?":"Generate image with model server?").setMessage("Your prompt"+(edit?" and attachment":"")+" will be sent to your configured backend. A hosted backend may charge.").setNegativeButton("Cancel",null).setPositiveButton("Continue",(a,b)->createImage(prompt,edit?image:"")).show();return;
+            new AlertDialog.Builder(this).setTitle(edit?"Edit image with model server?":"Generate image with model server?").setMessage("Your prompt"+(edit?" and attachment":"")+" will be sent to your configured backend. A hosted backend may charge.").setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Continue",(a,b)->createImage(prompt,edit?image:"")).show();return;
         }
         if(name.isEmpty()&&s.toLowerCase(Locale.ROOT).startsWith("remember that ")){
             String value=s.substring(14).trim();if(value.isEmpty()){append("Tell me what preference to remember.",false);return;}
             new AlertDialog.Builder(this).setTitle("Save preference?").setMessage("This preference is encrypted on your phone. It stays local unless you choose to share conversation context with an external model: "+value)
-                .setNegativeButton("Cancel",null).setPositiveButton("Save",(a,b)->{String old=privateRead("memory","");String combined=(old+"\n"+value).trim();if(combined.length()>4000)combined=combined.substring(combined.length()-4000);if(!privateWrite("memory",combined)){append("Could not save preference securely.",false);return;}append("Preference saved locally. Say 'forget my preferences' to remove it.",false);}).show();return;
+                .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Save",(a,b)->{String old=privateRead("memory","");String combined=(old+"\n"+value).trim();if(combined.length()>4000)combined=combined.substring(combined.length()-4000);if(!privateWrite("memory",combined)){append("Could not save preference securely.",false);return;}diagnostic("SAVED","preference");append("Preference saved locally. Say 'forget my preferences' to remove it.",false);}).show();return;
         }
-        if(name.isEmpty()&&s.equalsIgnoreCase("forget my preferences")){privateRemove("memory");append("Saved preferences removed.",false);return;}
-        if(name.isEmpty()&&s.equalsIgnoreCase("show my preferences")){String memory=privateRead("memory","");append(memory.isEmpty()?"No saved preferences.":memory,false);return;}
+        if(name.isEmpty()&&s.equalsIgnoreCase("forget my preferences")){privateRemove("memory");diagnostic("REMOVED","preference");append("Saved preferences removed.",false);return;}
+        if(name.isEmpty()&&s.equalsIgnoreCase("show my preferences")){String memory=privateRead("memory","");diagnostic("READ","preferences");append(memory.isEmpty()?"No saved preferences.":memory,false);return;}
         if(name.isEmpty()&&s.toLowerCase(Locale.ROOT).contains("zomato")&&s.toLowerCase(Locale.ROOT).matches(".*(cart|search|select|pick|add|order).*")){cartDialog(CartWorkflow.parse(s));return;}
         if(name.isEmpty()&&s.toLowerCase(Locale.ROOT).startsWith("research ")){
             String topic=s.substring(9).trim();if(BuildConfig.OFFLINE_ONLY){diagnostic("BLOCKED","offline_direct_research");append("Private build keeps direct network requests disabled. You can explicitly open the topic in your browser using Search.",false);return;}
             new AlertDialog.Builder(this).setTitle("Research on Wikipedia?").setMessage("Search topic: "+topic+"\nVJ retrieves linked encyclopedia articles from Wikipedia; this is not comprehensive web research.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Search",(a,b)->research(topic)).show();return;
+                .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Search",(a,b)->research(topic)).show();return;
         }
         Commands.Tool t=name.isEmpty()?Commands.parse(s,ZonedDateTime.now()):null;if(t!=null){diagnosticFeature=t.type();diagnostic("CLASSIFIED","command");handle(t);return;}
+        diagnostic("ROUTED",name.isEmpty()?"unmatched_local_command_or_chat":"attachment_analysis");
         if(!BuildConfig.OFFLINE_ONLY&&remote.ready()){confirmRemoteChat(s,doc,image);return;}
         if(modelStatus==AiEngine.AVAILABLE){generate(s,doc,image,true,new RemoteAi("","",""));return;}
         if(BuildConfig.OFFLINE_ONLY){input.setText(s);input.setSelection(input.length());attachmentName=name;attachmentText=doc;attachmentImage=image;attachmentLabel.setText(name);}
         diagnostic("UNAVAILABLE","model_not_ready");append(BuildConfig.OFFLINE_ONLY?"On-device AI is not ready. Your draft is saved here. Tap the AI check above, then resend when ready. Open, Search, Timer, Alarm and Reminder commands still work; external AI connections are blocked.":"Connect a model for open-ended chat and file analysis. Tap AI status / setup. You can still use Open, Search, Timer, Alarm and Reminder commands without a model.",false);
     }
     void configureMedia(){
-        if(BuildConfig.OFFLINE_ONLY){append("External media services are disabled in this private build.",false);return;}
+        if(BuildConfig.OFFLINE_ONLY){diagnostic("BLOCKED","offline_media");append("External media services are disabled in this private build.",false);return;}
         LinearLayout panel=column();panel.setPadding(d(20),d(5),d(20),0);panel.addView(tv("These are optional model IDs on your already configured server. Only compatible endpoints work. No image or transcription model is bundled.",13,DIM));
         EditText im=new EditText(this);im.setHint("Image model ID");im.setText(imageModel);panel.addView(im);EditText au=new EditText(this);au.setHint("Audio transcription model ID");au.setText(audioModel);panel.addView(au);
-        new AlertDialog.Builder(this).setTitle("Media model settings").setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Save",(a,b)->{imageModel=im.getText().toString().trim();audioModel=au.getText().toString().trim();privateWrite("imageModel",imageModel);privateWrite("audioModel",audioModel);}).show();
+        new AlertDialog.Builder(this).setTitle("Media model settings").setView(panel).setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Save",(a,b)->{imageModel=im.getText().toString().trim();audioModel=au.getText().toString().trim();privateWrite("imageModel",imageModel);privateWrite("audioModel",audioModel);}).show();
     }
-    void saveImage(){if(lastImage==null){Toast.makeText(this,"No generated image to save",0).show();return;}startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-image.png"),45);}
+    void saveImage(){beginDiagnostic("export_image");if(lastImage==null){diagnostic("UNAVAILABLE","no_image");Toast.makeText(this,"No generated image to save",0).show();return;}startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-image.png"),45);}
     void transcribeAudio(String name,String type,byte[] audio){
-        busy=true;send.setEnabled(false);status.setText("Transcribing with configured model…");RemoteAi p=remote;String model=audioModel;
+        diagnostic("MODEL_REQUEST","transcribe");busy=true;send.setEnabled(false);status.setText("Transcribing with configured model…");RemoteAi p=remote;String model=audioModel;
         worker.execute(()->{try{String result=MediaTools.transcribe(p,model,name.replace(" (audio; requires transcription model)",""),type,audio);runOnUiThread(()->{if(!destroyed){diagnostic("MODEL_RESPONSE","transcription_received");done();append("Transcript:\n"+result,false);}});}catch(Exception e){runOnUiThread(()->{if(!destroyed){diagnosticError(e);done();append("Transcription failed: "+shortError(e),false);}});}});
     }
     void createImage(String prompt,String source){
-        busy=true;send.setEnabled(false);status.setText("Creating image…");RemoteAi p=remote;String model=imageModel;
+        diagnostic("MODEL_REQUEST",source.isEmpty()?"generate_image":"edit_image");busy=true;send.setEnabled(false);status.setText("Creating image…");RemoteAi p=remote;String model=imageModel;
         worker.execute(()->{try{
             byte[] result=source.isEmpty()?MediaTools.generateImage(p,model,prompt):MediaTools.editImage(p,model,prompt,android.util.Base64.decode(source,android.util.Base64.DEFAULT));
             BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(result,0,result.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0||(long)bounds.outWidth*bounds.outHeight>16_000_000)throw new IOException("Invalid or excessive image dimensions");
@@ -338,7 +349,7 @@ public class MainActivity extends Activity {
     }
     void research(String topic){
         if(BuildConfig.OFFLINE_ONLY)return;
-        busy=true;send.setEnabled(false);status.setText("Searching Wikipedia…");
+        diagnostic("REQUEST","wikipedia");busy=true;send.setEnabled(false);status.setText("Searching Wikipedia…");
         worker.execute(()->{try{String result=ResearchTool.lookup(topic);runOnUiThread(()->{if(!destroyed){diagnostic("RESULT","research_result_received");busy=false;send.setEnabled(true);append(result,false);checkModel(false);}});}catch(Exception e){runOnUiThread(()->{if(!destroyed){diagnosticError(e);busy=false;send.setEnabled(true);append("Research failed: "+shortError(e),false);checkModel(false);}});}});
     }
     void localUnavailable(boolean setup,String reason){
@@ -354,17 +365,18 @@ public class MainActivity extends Activity {
         if(remote.ready()){status.setText("Configured model • "+remote.model);modelChip.setText("AI model settings");if(setup)configureModel();return;}
         if(nano==null&&BuildConfig.OFFLINE_ONLY){localUnavailable(setup,"engine_missing");return;}
         if(nano==null){status.setText("Phone tools ready • AI not connected");modelChip.setText("Connect AI model");if(setup)configureModel();return;}
+        DiagnosticLog.Trace probe=DiagnosticLog.start(this,diagnosticRun,"model_check");
         status.setText("Checking on-device AI…");
         worker.execute(()->{try{
-            int state=nano.status();runOnUiThread(()->{if(destroyed)return;modelStatus=state;diagnostic("MODEL_STATUS","state_"+state);
+            int state=nano.status();runOnUiThread(()->{if(destroyed)return;modelStatus=state;probe.log("MODEL_STATUS",switch(state){case AiEngine.AVAILABLE->"ready";case AiEngine.DOWNLOADABLE->"download_required";case AiEngine.DOWNLOADING->"downloading";default->"unsupported";});
                 if(state==AiEngine.AVAILABLE){status.setText("Gemini Nano • On device");modelChip.setText("AI ready · Tap to refresh");if(setup&&BuildConfig.OFFLINE_ONLY){append("On-device AI is ready. Type a question to test it.",false);return;}if(setup)new AlertDialog.Builder(this).setTitle("On-device model ready").setMessage("You can chat locally or configure an alternative model.").setPositiveButton("OK",null).setNeutralButton("Other model",(a,b)->configureModel()).show();}
                 else if(state==AiEngine.DOWNLOADABLE){status.setText("AI model not downloaded");modelChip.setText("Download on-device AI");if(setup)new AlertDialog.Builder(this).setTitle("Download Gemini Nano?").setMessage("Android AICore manages the model download. Use Wi-Fi.").setNegativeButton("Later",null).setPositiveButton("Download",(a,b)->download()).show();}
                 else if(state==AiEngine.DOWNLOADING){status.setText("AI model downloading");modelChip.setText("Check download progress");}
                 else if(BuildConfig.OFFLINE_ONLY){localUnavailable(setup,"device_model_unavailable");}else{status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}
             });
-        }catch(Throwable e){runOnUiThread(()->{if(!destroyed){if(BuildConfig.OFFLINE_ONLY){localUnavailable(setup,e.getClass().getSimpleName());return;}status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}});}});
+        }catch(Throwable e){probe.fail(e);runOnUiThread(()->{if(!destroyed){if(BuildConfig.OFFLINE_ONLY){localUnavailable(setup,e.getClass().getSimpleName());return;}status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}});}});
     }
-    void download(){status.setText("Downloading Android AI model…");worker.execute(()->{try{nano.download(new AiEngine.Progress(){public void update(String message){runOnUiThread(()->status.setText(message));}public void complete(){runOnUiThread(()->checkModel(false));}});}catch(Throwable e){runOnUiThread(()->append("Model download failed: "+shortError(e),false));}});}
+    void download(){DiagnosticLog.Trace transfer=DiagnosticLog.start(this,diagnosticRun,"model_download");status.setText("Downloading Android AI model…");worker.execute(()->{try{nano.download(new AiEngine.Progress(){public void update(String message){if(message.contains("failed"))transfer.log("ERROR","download_failed");else if(message.startsWith("Downloading"))transfer.log("PROGRESS","started");runOnUiThread(()->status.setText(message));}public void complete(){transfer.log("COMPLETED","downloaded");runOnUiThread(()->checkModel(false));}});}catch(Throwable e){transfer.fail(e);runOnUiThread(()->append("Model download failed: "+shortError(e),false));}});}
     String shortError(Throwable e){Throwable t=e.getCause()==null?e:e.getCause();String s=t.getMessage();if(s==null||s.isBlank())s=t.getClass().getSimpleName();return s.length()>180?s.substring(0,180):s;}
     void confirmRemoteChat(String user,String document,String image){
         if(BuildConfig.OFFLINE_ONLY||!remote.ready())return;
@@ -405,7 +417,7 @@ public class MainActivity extends Activity {
         if(suggested!=null){restaurant.setText(suggested.restaurant());item.setText(suggested.item());}
         new AlertDialog.Builder(this).setTitle("Zomato cart assistant").setView(layout).setNegativeButton("Cancel",(a,b)->diagnostic("CANCELLED","cart_confirmation")).setPositiveButton("Find and add one",(a,b)->{
             try{CartWorkflow.Request r=new CartWorkflow.Request(restaurant.getText().toString(),item.getText().toString());startCart(r);}
-            catch(IllegalArgumentException e){append(e.getMessage(),false);}
+            catch(IllegalArgumentException e){diagnosticError(e);append(e.getMessage(),false);}
         }).show();
     }
     void startCart(CartWorkflow.Request r){
@@ -415,8 +427,8 @@ public class MainActivity extends Activity {
         CartAccessibilityService service=CartAccessibilityService.connected;
         if(service==null){diagnostic("UNAVAILABLE","accessibility_not_enabled");new AlertDialog.Builder(this).setTitle("Enable VJ Cart Assistant?")
             .setMessage("Android accessibility access is needed to read and act on visible Zomato controls. VJ only runs during an explicit cart task, shows a Stop control, and never pays or places an order. Enable the service in Android settings, then return and start the task again.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))).show();return;}
-        if(service.begin(r,diagnosticRun)){try{startActivity(launch);append("Cart task started: "+r.restaurant()+" • "+r.item()+". You can stop VJ on the screen at any time.",false);}catch(Exception e){append("Could not open Zomato.",false);service.onInterrupt();}}
+            .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))).show();return;}
+        if(service.begin(r,diagnosticRun)){try{startActivity(launch);diagnostic("HANDOFF","zomato");append("Cart task started: "+r.restaurant()+" • "+r.item()+". You can stop VJ on the screen at any time.",false);}catch(Exception e){diagnosticError(e);append("Could not open Zomato.",false);service.onInterrupt();}}
     }
     void handle(Commands.Tool t){
         diagnostic("TOOL_SELECTED",t.type());
@@ -430,7 +442,7 @@ public class MainActivity extends Activity {
             case "reminder" -> confirmReminder(t.arg(),t.time());
             case "pick" -> chooseReminder(t.arg());
             case "list" -> showReminders();
-            case "error" -> append(t.arg(),false);
+            case "error" -> {diagnostic("REJECTED","invalid_command");append(t.arg(),false);}
         }
     }
     void launch(Intent i,String result){try{startActivity(i);diagnostic("HANDOFF","external_app_launched_not_completion");append(result,false);}catch(Exception e){diagnosticError(e);append("No compatible installed app could handle this action.",false);}}
@@ -442,14 +454,14 @@ public class MainActivity extends Activity {
         }ArrayList<ResolveInfo> matches=exact.isEmpty()?partial:exact;
         if(matches.isEmpty()&&s.equals("camera")){camera();return;}
         if(matches.isEmpty()){diagnostic("UNAVAILABLE","app_not_found");append("I couldn't find an installed app named "+q+". Try its launcher name.",false);return;}
-        if(matches.size()==1){openResolved(matches.get(0));return;}
+        diagnostic("RESOLVED",matches.size()==1?"single_app":"multiple_apps");if(matches.size()==1){openResolved(matches.get(0));return;}
         String[] labels=matches.stream().map(r->r.loadLabel(pm).toString()).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("Choose an app").setItems(labels,(a,b)->openResolved(matches.get(b))).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this).setTitle("Choose an app").setItems(labels,(a,b)->openResolved(matches.get(b))).setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).show();
     }
     void openResolved(ResolveInfo r){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(new ComponentName(r.activityInfo.packageName,r.activityInfo.name));launch(i,"Opening "+r.loadLabel(getPackageManager())+".");}
     void chooseReminder(String initial){
         EditText label=new EditText(this);label.setText(initial);label.setHint("Reminder title");label.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle("What should VJ remind you?").setView(label).setNegativeButton("Cancel",null).setPositiveButton("Choose date",(a,b)->{
+        new AlertDialog.Builder(this).setTitle("What should VJ remind you?").setView(label).setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Choose date",(a,b)->{
             String v=label.getText().toString().trim();if(v.isEmpty()){append("A reminder needs a title.",false);return;}
             ZonedDateTime now=ZonedDateTime.now();new DatePickerDialog(this,(picker,y,m,d)->new TimePickerDialog(this,(tp,h,min)->{long time=LocalDateTime.of(y,m+1,d,h,min).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();confirmReminder(v,time);},now.getHour(),now.getMinute(),false).show(),now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();
         }).show();
@@ -457,22 +469,22 @@ public class MainActivity extends Activity {
     String showTime(long when){return Instant.ofEpochMilli(when).atZone(ZoneId.systemDefault()).format(fmt);}
     String pendingLabel;long pendingTime;
     void confirmReminder(String label,long when){
-        if(when<=System.currentTimeMillis()){append("Please choose a time in the future.",false);return;}
-        new AlertDialog.Builder(this).setTitle("Schedule reminder?").setMessage(label+"\n"+showTime(when)+"\n\nAndroid battery management can delay notifications.").setNegativeButton("Cancel",(a,b)->append("Reminder cancelled.",false)).setPositiveButton("Schedule",(a,b)->{
-            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){pendingLabel=label;pendingTime=when;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},41);}
+        if(when<=System.currentTimeMillis()){diagnostic("REJECTED","past_time");append("Please choose a time in the future.",false);return;}
+        new AlertDialog.Builder(this).setTitle("Schedule reminder?").setMessage(label+"\n"+showTime(when)+"\n\nAndroid battery management can delay notifications.").setNegativeButton("Cancel",(a,b)->{diagnostic("CANCELLED","schedule");append("Reminder cancelled.",false);}).setPositiveButton("Schedule",(a,b)->{
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){pendingLabel=label;pendingTime=when;diagnostic("PERMISSION_REQUEST","system_dialog");requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},41);}
             else schedule(label,when);
         }).show();
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==61){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startPrivateVoice();return;}if(request==41&&pendingLabel!=null){String name=pendingLabel;long time=pendingTime;pendingLabel=null;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)schedule(name,time);else append("Reminder not scheduled because notifications were not allowed.",false);}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);diagnostic(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED?"PERMISSION_GRANTED":"PERMISSION_DENIED",request==61?"microphone":"notifications");if(request==61){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startPrivateVoice();return;}if(request==41&&pendingLabel!=null){String name=pendingLabel;long time=pendingTime;pendingLabel=null;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)schedule(name,time);else append("Reminder not scheduled because notifications were not allowed.",false);}}
     void schedule(String label,long when){
-        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){append("Notifications are disabled. Enable them in Android app settings before scheduling.",false);return;}
-        try{ReminderStore.add(this,label,when);diagnostic("SCHEDULED","local_reminder");append("Reminder scheduled for "+showTime(when)+": "+label+". Delivery may be delayed by battery settings.",false);}catch(Exception e){diagnosticError(e);append("I couldn't schedule the reminder.",false);}
+        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){diagnostic("BLOCKED","notifications_disabled");append("Notifications are disabled. Enable them in Android app settings before scheduling.",false);return;}
+        try{ReminderStore.add(this,label,when,diagnosticRun);diagnostic("SCHEDULED","local_reminder");append("Reminder scheduled for "+showTime(when)+": "+label+". Delivery may be delayed by battery settings.",false);}catch(Exception e){diagnosticError(e);append("I couldn't schedule the reminder.",false);}
     }
     void showReminders(){
-        JSONArray a=ReminderStore.list(this);if(a.length()==0){append("You have no scheduled VJ reminders.",false);return;}
+        JSONArray a=ReminderStore.list(this);diagnostic("READ",a.length()==0?"empty_reminders":"reminders_found");if(a.length()==0){append("You have no scheduled VJ reminders.",false);return;}
         ArrayList<JSONObject> rows=new ArrayList<>();for(int i=0;i<a.length();i++){JSONObject j=a.optJSONObject(i);if(j!=null)rows.add(j);}rows.sort(Comparator.comparingLong(j->j.optLong("when")));
         String[] labels=rows.stream().map(j->j.optString("label")+"\n"+showTime(j.optLong("when"))).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("Scheduled reminders").setItems(labels,(x,y)->{JSONObject j=rows.get(y);new AlertDialog.Builder(this).setTitle("Cancel this reminder?").setMessage(j.optString("label")).setNegativeButton("Keep",null).setPositiveButton("Cancel reminder",(p,r)->{ReminderStore.remove(this,j.optInt("id"));append("Reminder cancelled: "+j.optString("label"),false);}).show();}).setPositiveButton("Done",null).setNeutralButton("New",(x,y)->chooseReminder("")).show();
+        new AlertDialog.Builder(this).setTitle("Scheduled reminders").setItems(labels,(x,y)->{JSONObject j=rows.get(y);new AlertDialog.Builder(this).setTitle("Cancel this reminder?").setMessage(j.optString("label")).setNegativeButton("Keep",null).setPositiveButton("Cancel reminder",(p,r)->{ReminderStore.remove(this,j.optInt("id"));DiagnosticLog.record(this,j.optString("run",diagnosticRun),"reminder","CANCELLED","removed_by_user",-1);append("Reminder cancelled: "+j.optString("label"),false);}).show();}).setPositiveButton("Done",null).setNeutralButton("New",(x,y)->chooseReminder("")).show();
     }
     @Override protected void onStop(){super.onStop();if(localRecognizer!=null){localRecognizer.destroy();localRecognizer=null;}}
     @Override protected void onDestroy(){diagnostic("ACTIVITY_ENDED","lifecycle");destroyed=true;if(localRecognizer!=null)localRecognizer.destroy();if(tts!=null)tts.shutdown();worker.shutdownNow();super.onDestroy();}

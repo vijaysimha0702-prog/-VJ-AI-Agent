@@ -18,10 +18,10 @@ public class CartAccessibilityService extends AccessibilityService {
     private long started; private boolean sawTarget; private String diagnosticRun="",lastWait="";
     private LinearLayout overlay; private TextView progress;
     private final Runnable tick=this::advance;
-    @Override protected void onServiceConnected(){connected=this;}
+    @Override protected void onServiceConnected(){connected=this;DiagnosticLog.record(this,DiagnosticLog.id(),"cart_service","CONNECTED","android_service",0);}
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* Poll only during explicit sessions. */ }
     @Override public void onInterrupt(){finish("Cart session interrupted");}
-    @Override public void onDestroy(){finish("Cart session stopped");if(connected==this)connected=null;super.onDestroy();}
+    @Override public void onDestroy(){DiagnosticLog.record(this,DiagnosticLog.id(),"cart_service","DISCONNECTED","android_service",0);finish("Cart session stopped");if(connected==this)connected=null;super.onDestroy();}
     boolean begin(CartWorkflow.Request r,String run){
         if(!BuildConfig.CART_ENABLED)return false;
         if(workflow!=null)finish("Previous session ended");
@@ -45,7 +45,7 @@ public class CartAccessibilityService extends AccessibilityService {
         if(workflow==null)return;
         if(SystemClock.elapsedRealtime()-started>90000){finish("Cart session timed out. Check Zomato manually.");return;}
         AccessibilityNodeInfo root=getRootInActiveWindow();
-        if(root==null){handler.postDelayed(tick,800);return;}
+        if(root==null){if(!lastWait.equals("no_root")){DiagnosticLog.record(this,diagnosticRun,"cart","WAIT","no_root",SystemClock.elapsedRealtime()-started);lastWait="no_root";}handler.postDelayed(tick,800);return;}
         String pkg=String.valueOf(root.getPackageName());
         if(!CartWorkflow.TARGET.equals(pkg)){
             root.recycle();

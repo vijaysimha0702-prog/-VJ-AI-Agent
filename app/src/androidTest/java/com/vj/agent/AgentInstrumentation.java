@@ -188,12 +188,27 @@ public class AgentInstrumentation extends Instrumentation {
             ReminderStore.remove(c,id);assertTrue(ReminderStore.list(c).length()==0,"Reminder cancellation failed");
             mark("Reminder cancellation clears storage");
             int notificationId=ReminderStore.add(c,"CI notification fixture",System.currentTimeMillis()+60_000);
+            String linked=ReminderStore.list(c).getJSONObject(0).getString("run");
+            runOnMainSync(()->new BootReceiver().onReceive(c,new Intent(Intent.ACTION_BOOT_COMPLETED)));
             runOnMainSync(()->new ReminderReceiver().onReceive(c,new Intent(c,ReminderReceiver.class).putExtra("id",notificationId)));
             until(()->Arrays.stream(c.getSystemService(NotificationManager.class).getActiveNotifications()).anyMatch(n->n.getId()==notificationId),"Notification not delivered");
             assertTrue(ReminderStore.list(c).length()==0,"Fired reminder still saved");
             c.getSystemService(NotificationManager.class).cancel(notificationId);
             mark("Reminder receiver posts a real Android notification and clears completed entry");
 
+            JSONArray logs=DiagnosticLog.entries(c);
+            Set<String> phases=new HashSet<>();
+            for(int k=0;k<logs.length();k++){
+                JSONObject event=logs.getJSONObject(k);
+                if(linked.equals(event.optString("run")))phases.add(event.optString("feature")+"."+event.optString("event"));
+            }
+            assertTrue(phases.contains("alarm_manager.REGISTERED")&&phases.contains("reminder_restore.REGISTERED")&&phases.contains("reminder_delivery.NOTIFICATION_POSTED"),"Reminder trace lost across services");
+            mark("Correlated reminder registration, reboot restore and notification dispatch");
+            DiagnosticLog.Trace probe=DiagnosticLog.start(c,DiagnosticLog.id(),"failure_test");
+            probe.fail(new IOException("SECRET_DIAGNOSTIC_PAYLOAD"));
+            JSONObject parsed=new JSONObject(DiagnosticLog.report(c));
+            assertTrue(parsed.getJSONObject("event_counts").optInt("ERROR")>0&&!parsed.toString().contains("SECRET_DIAGNOSTIC_PAYLOAD"),"Failure summary or redaction failed");
+            mark("Error summary and exception message redaction");
             String secret="unique-private-fixture-2026";
             assertTrue(PrivateStore.put(c,"privacy.test",secret),"Private encryption write failed");
             String stored=c.getSharedPreferences(PrivateStore.FILE,0).getString("privacy.test","");

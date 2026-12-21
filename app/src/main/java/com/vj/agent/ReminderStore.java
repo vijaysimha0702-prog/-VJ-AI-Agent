@@ -13,11 +13,14 @@ final class ReminderStore {
     }
     static synchronized void save(Context c, JSONArray a) { if(!PrivateStore.put(c,"reminders",a.toString()))throw new IllegalStateException("Private reminder storage is unavailable"); }
     static synchronized int add(Context c,String label,long when) throws JSONException {
+        return add(c,label,when,DiagnosticLog.id());
+    }
+    static synchronized int add(Context c,String label,long when,String run) throws JSONException {
         int id=(int)(System.currentTimeMillis()&0x7fffffff);
         JSONArray a=list(c);
         while (contains(a,id)) id=(id+1)&0x7fffffff;
-        JSONObject o=new JSONObject(); o.put("id",id);o.put("label",label);o.put("when",when);a.put(o);save(c,a);
-        try { schedule(c,id,when); } catch(RuntimeException e) { remove(c,id); throw e; }
+        JSONObject o=new JSONObject(); o.put("run",run);o.put("id",id);o.put("label",label);o.put("when",when);a.put(o);save(c,a);
+        try { schedule(c,id,when); DiagnosticLog.record(c,run,"alarm_manager","REGISTERED","inexact_alarm",-1); } catch(RuntimeException e) { DiagnosticLog.record(c,run,"alarm_manager","ERROR",DiagnosticLog.failureCode(e),-1);remove(c,id); throw e; }
         return id;
     }
     static boolean contains(JSONArray a,int id){for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null&&a.optJSONObject(i).optInt("id")==id)return true;return false;}
