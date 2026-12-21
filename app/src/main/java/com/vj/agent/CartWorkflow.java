@@ -26,6 +26,7 @@ final class CartWorkflow {
     record Step(Kind kind,int node,String value) {}
     enum State { FIND_SEARCH, ENTER_SEARCH, RESULTS, RESTAURANT_MENU, ITEM_MENU, VERIFY, TERMINAL }
     private State state=State.FIND_SEARCH;
+    String stateName(){return state.name();}
     private final Request request;
     private int scrolls,waits,steps;
     private boolean added;

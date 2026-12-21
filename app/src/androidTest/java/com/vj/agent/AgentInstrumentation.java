@@ -91,7 +91,7 @@ public class AgentInstrumentation extends Instrumentation {
         try {
             Context c = getTargetContext();
             if(Build.VERSION.SDK_INT>=33) getUiAutomation().grantRuntimePermission(c.getPackageName(), Manifest.permission.POST_NOTIFICATIONS);
-            ReminderStore.clear(c);PrivateStore.clear(c);
+            ReminderStore.clear(c);PrivateStore.clear(c);DiagnosticLog.setEnabled(c,true);
             a=launch(); idle();
             MainActivity main=a;
             assertTrue(main.input!=null && main.send!=null, "Missing input or send");
@@ -159,8 +159,8 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(response(main).contains("removed"),"Memory not deleted");
             mark("Explicit preference save, recall and forget");
             submit(main,"Open Zomato and search for restaurant Paradise and add Chicken Biryani to cart");
-            clickButton("Cancel");
-            mark("Cart task presents user review before opening Zomato");
+            if(BuildConfig.CART_ENABLED){clickButton("Cancel");mark("Cart task presents user review before opening Zomato");}
+            else {assertTrue(response(main).contains("not included"),"Starter did not block cart automation");mark("Starter explicitly blocks accessibility automation");}
             Intent export=capture(main,main::exportReply,"export");
             assertTrue(Intent.ACTION_CREATE_DOCUMENT.equals(export.getAction())&&"text/plain".equals(export.getType()),"Export intent incorrect");
             mark("Text export chooser intent");
@@ -200,6 +200,27 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue((c.getApplicationInfo().flags&ApplicationInfo.FLAG_ALLOW_BACKUP)==0,"Backup enabled");
             assertTrue((main.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Secure window absent");
             mark("App backup disabled and chat screen protected");
+            String report=DiagnosticLog.report(c);
+            assertTrue(report.contains("TOOL_SELECTED")&&report.contains("HANDOFF")&&report.contains("SCHEDULED")&&!report.contains("Chicken Biryani")&&!report.contains("test VJ")&&!report.contains("Java"),"Diagnostic report contains private text or lacks meaningful test events");
+            assertTrue(c.getSharedPreferences(PrivateStore.FILE,0).getString(DiagnosticLog.KEY,"").startsWith("v1:"),"Test report stored in plaintext");
+            mark("Local test diagnostics capture structured action outcomes without prompt, reminder or shopping text");
+            int priorEvents=DiagnosticLog.entries(c).length();DiagnosticLog.setEnabled(c,false);
+            DiagnosticLog.record(c,DiagnosticLog.id(),"fixture","PAUSED_TEST","metadata",1);
+            assertTrue(DiagnosticLog.entries(c).length()==priorEvents,"Paused test logging still recorded");
+            DiagnosticLog.setEnabled(c,true);
+            assertTrue(DiagnosticLog.note(c,DiagnosticLog.id(),"Expected result vs actual result")&&DiagnosticLog.report(c).contains("Expected result vs actual result"),"Manual test note not stored");
+            mark("Test logging pause and explicit manual notes");
+            Intent reportExport=capture(main,()->main.saveDiagnosticReport(DiagnosticLog.report(c)),"diagnostic report export");
+            assertTrue(Intent.ACTION_CREATE_DOCUMENT.equals(reportExport.getAction())&&"application/json".equals(reportExport.getType())&&"VJ-test-report.json".equals(reportExport.getStringExtra(Intent.EXTRA_TITLE)),"Test report export chooser incorrect");
+            mark("User-controlled JSON report export");
+            if(!BuildConfig.CART_ENABLED){
+                PackageInfo info=c.getPackageManager().getPackageInfo(c.getPackageName(),PackageManager.GET_SERVICES|PackageManager.GET_PERMISSIONS);
+                assertTrue(info.services==null||Arrays.stream(info.services).noneMatch(x->x.name.endsWith("CartAccessibilityService")||Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(x.permission)),"Starter contains AccessibilityService");
+                assertTrue(info.requestedPermissions==null||!Arrays.asList(info.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO),"Starter requests microphone access");
+                submit(main,"Open Zomato and search for restaurant Test restaurant and add Test item to cart");
+                assertTrue(response(main).contains("not included"),"Starter exposes automation");
+                mark("Starter package omits accessibility service and microphone permission, blocks cart commands");
+            }
             if(BuildConfig.OFFLINE_ONLY){
                 assertTrue(c.checkSelfPermission(Manifest.permission.INTERNET)==PackageManager.PERMISSION_DENIED,"Offline APK has internet permission");
                 boolean blocked=false;try{new RemoteAi("https://example.com/v1","model","").validate();}catch(IOException e){blocked=true;}
@@ -287,7 +308,7 @@ public class AgentInstrumentation extends Instrumentation {
             mark("Encrypted chat history survives activity recreation");
             runOnMainSync(reopened::wipePrivateData);clickButton("Delete all");
             until(()->c.getSharedPreferences(PrivateStore.FILE,0).getAll().isEmpty(),"Private vault not cleared");
-            assertTrue(ReminderStore.list(c).length()==0,"Reminders not cleared");
+            assertTrue(ReminderStore.list(c).length()==0,"Reminders not cleared");assertTrue(DiagnosticLog.entries(c).length()==0,"Test log not cleared");
             mark("Delete all wipes encrypted vault and reminders");
             result.putString("stream","\nVJ_TESTS_PASSED: "+passed.size()+" Android checks\n"+String.join("\n",passed)+"\n");
             finish(Activity.RESULT_OK,result);

@@ -29,3 +29,7 @@ VJ is an independent implementation of useful capabilities, not a clone or a fro
 ## 1.3 privacy gate
 
 Separate offline APK strips Internet permission, denies model endpoints and direct research, uses encrypted Keystore-backed local storage, disables backup and protects the chat window. Standard flavor prompts before each remote inference request; history and memory are not included by default. Emulator checks verify encryption, migration, data deletion, backup and screen flags, absence of Internet permission in offline flavor, and remote consent. Real Nano inference and phone compatibility remain unverified. External apps may independently use their own networks.
+
+## 1.4 diagnostics and reduced-permission starter
+
+Encrypted local test reports retain up to 300 structured events, exclude raw personal data, and can be reviewed, exported, paused or cleared manually. A new starter manifest removes the AccessibilityService and microphone permission in addition to Internet permission; automatic cart tasks are disabled. This is reduced functionality, not a bypass of Play Protect or a claim of Play approval. Only starter installation artifacts are published in CI.

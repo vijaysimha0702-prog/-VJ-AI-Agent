@@ -6,18 +6,22 @@ android {
         applicationId 'com.vj.agent'
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.4'
         testInstrumentationRunner 'com.vj.agent.AgentInstrumentation'
     }
     flavorDimensions += 'engine'
     productFlavors {
-        base { dimension 'engine'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false' }
-        nano { dimension 'engine'; minSdk 26; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false' }
-        offline { dimension 'engine'; minSdk 26; applicationIdSuffix '.offline'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true' }
+        base { dimension 'engine'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false'; buildConfigField 'boolean', 'CART_ENABLED', 'true' }
+        nano { dimension 'engine'; minSdk 26; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false'; buildConfigField 'boolean', 'CART_ENABLED', 'true' }
+        offline { dimension 'engine'; minSdk 26; applicationIdSuffix '.offline'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'true' }
+        starter { dimension 'engine'; minSdk 26; applicationIdSuffix '.starter'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'false' }
     }
     buildFeatures { buildConfig true }
-    sourceSets { offline.java.srcDirs += 'src/nano/java' }
+    sourceSets {
+        offline.java.srcDirs += 'src/nano/java'
+        starter.java.srcDirs += 'src/nano/java'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -26,4 +30,5 @@ android {
 dependencies {
     nanoImplementation 'com.google.mlkit:genai-prompt:1.0.0'
     offlineImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+    starterImplementation 'com.google.mlkit:genai-prompt:1.0.0'
 }

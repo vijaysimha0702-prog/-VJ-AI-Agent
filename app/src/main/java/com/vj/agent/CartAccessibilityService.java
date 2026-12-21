@@ -15,16 +15,18 @@ public class CartAccessibilityService extends AccessibilityService {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private CartWorkflow workflow;
     private CartWorkflow.Request request;
-    private long started; private boolean sawTarget;
+    private long started; private boolean sawTarget; private String diagnosticRun="",lastWait="";
     private LinearLayout overlay; private TextView progress;
     private final Runnable tick=this::advance;
     @Override protected void onServiceConnected(){connected=this;}
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* Poll only during explicit sessions. */ }
     @Override public void onInterrupt(){finish("Cart session interrupted");}
     @Override public void onDestroy(){finish("Cart session stopped");if(connected==this)connected=null;super.onDestroy();}
-    boolean begin(CartWorkflow.Request r){
+    boolean begin(CartWorkflow.Request r,String run){
+        if(!BuildConfig.CART_ENABLED)return false;
         if(workflow!=null)finish("Previous session ended");
-        request=r;workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;
+        request=r;workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;diagnosticRun=run;lastWait="";
+        DiagnosticLog.record(this,diagnosticRun,"cart","STARTED","local_session",0);
         try{
             overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setPadding(18,12,18,12);overlay.setBackgroundColor(0xff173246);
             progress=new TextView(this);progress.setTextColor(0xffffffff);progress.setText("VJ • Finding restaurant");progress.setTextSize(13);overlay.addView(progress);
@@ -37,7 +39,7 @@ public class CartAccessibilityService extends AccessibilityService {
     private void finish(String message){
         boolean wasActive=workflow!=null;workflow=null;handler.removeCallbacks(tick);
         if(overlay!=null){try{getSystemService(WindowManager.class).removeView(overlay);}catch(RuntimeException ignored){}overlay=null;progress=null;}
-        if(wasActive){PrivateStore.put(this,"cart_result",message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
+        if(wasActive){String reason=DiagnosticLog.cartReason(message);DiagnosticLog.record(this,diagnosticRun,"cart",reason.equals("quantity_verified")?"VERIFIED":reason.equals("cart_indicator_changed")?"SIGNAL_CHANGED":"STOPPED",reason,SystemClock.elapsedRealtime()-started);PrivateStore.put(this,"cart_result",message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
     }
     private void advance(){
         if(workflow==null)return;
@@ -53,7 +55,9 @@ public class CartAccessibilityService extends AccessibilityService {
         sawTarget=true;List<AccessibilityNodeInfo> androidNodes=new ArrayList<>();List<CartWorkflow.Node> nodes=new ArrayList<>();
         try{
             collect(root,-1,androidNodes,nodes,0);
-            CartWorkflow.Step step=workflow.next(new CartWorkflow.Screen(pkg,nodes));
+            String stage=workflow.stateName();CartWorkflow.Step step=workflow.next(new CartWorkflow.Screen(pkg,nodes));
+            String detail=stage+"."+step.kind().name();
+            if(step.kind()!=CartWorkflow.Kind.WAIT||!detail.equals(lastWait)){DiagnosticLog.record(this,diagnosticRun,"cart","STEP",detail,SystemClock.elapsedRealtime()-started);lastWait=detail;}
             if(step.kind()==CartWorkflow.Kind.DONE||step.kind()==CartWorkflow.Kind.STOP){finish(step.value());return;}
             if(progress!=null)progress.setText("VJ • "+switch(step.kind()){case TYPE->"Searching";case CLICK->step.value();case SCROLL->"Looking through menu";default->"Checking app";});
             if(step.kind()!=CartWorkflow.Kind.WAIT){
@@ -70,6 +74,7 @@ public class CartAccessibilityService extends AccessibilityService {
                 if(step.kind()==CartWorkflow.Kind.TYPE){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,step.value());ok=n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}
                 else if(step.kind()==CartWorkflow.Kind.CLICK)ok=n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 else if(step.kind()==CartWorkflow.Kind.SCROLL)ok=n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                DiagnosticLog.record(this,diagnosticRun,"cart",ok?"ACTION_ACCEPTED":"ACTION_REJECTED",detail,SystemClock.elapsedRealtime()-started);
                 if(!ok){finish("The app did not accept the action. Please review it.");return;}
             }
             handler.postDelayed(tick,step.kind()==CartWorkflow.Kind.WAIT?1000:1500);

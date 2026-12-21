@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 FLAVOR="${1:-base}"
-case "$FLAVOR" in base) PACKAGE=com.vj.agent;; offline) PACKAGE=com.vj.agent.offline;; *) exit 2;; esac
+case "$FLAVOR" in base) PACKAGE=com.vj.agent;; offline) PACKAGE=com.vj.agent.offline;; starter) PACKAGE=com.vj.agent.starter;; *) exit 2;; esac
 adb install -r "app/build/outputs/apk/$FLAVOR/debug/app-$FLAVOR-debug.apk"
 adb install -r "app/build/outputs/apk/androidTest/$FLAVOR/debug/app-$FLAVOR-debug-androidTest.apk"
 adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS

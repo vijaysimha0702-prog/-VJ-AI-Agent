@@ -10,7 +10,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             ReminderStore.channel(c);
             PendingIntent launch=PendingIntent.getActivity(c,id,new Intent(c,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification n=new Notification.Builder(c,ReminderStore.CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("VJ • Reminder").setContentText(o.optString("label")).setStyle(new Notification.BigTextStyle().bigText(o.optString("label"))).setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(launch).setAutoCancel(true).build();
-            try{c.getSystemService(NotificationManager.class).notify(id,n);ReminderStore.remove(c,id);}catch(SecurityException e){/* Keep reminder visible in list. */}
+            try{c.getSystemService(NotificationManager.class).notify(id,n);DiagnosticLog.record(c,DiagnosticLog.id(),"reminder","NOTIFICATION_POSTED","local_reminder",-1);ReminderStore.remove(c,id);}catch(SecurityException e){/* Keep reminder visible in list. */}
             break;
         }
     }

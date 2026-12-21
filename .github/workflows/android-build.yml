@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavor: [base, offline]
+        flavor: [base, offline, starter]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -66,7 +66,8 @@ jobs:
           name: VJ-Android-test-output-${{ matrix.flavor }}
           path: android-test-output-${{ matrix.flavor }}.txt
           if-no-files-found: ignore
-      - name: Upload tested APK
+      - name: Upload reduced-permission test APK
+        if: matrix.flavor == 'starter'
         uses: actions/upload-artifact@v4
         with:
           name: VJ-Agent-tested-${{ matrix.flavor }}-debug
