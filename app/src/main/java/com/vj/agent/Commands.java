@@ -5,8 +5,16 @@ import java.time.*;
 final class Commands {
     record Tool(String type,String arg,long time) {}
     static Tool parse(String input, ZonedDateTime now){
-        String s=input.trim();Matcher m;
-        m=Pattern.compile("(?i)^(?:open|launch)\\s+(.+)$").matcher(s);if(m.matches())return new Tool("open",m.group(1).trim(),0);
+        String s=input.trim().replaceFirst("(?i)^(?:(?:hey |hi )?vj[, ]+)?(?:(?:can|could|would) you )?(?:please )?","").trim();
+        Matcher m;
+        if(s.matches("(?i)(?:hi|hello|hey|help|what can you do)[?!.]*"))return new Tool("help","",0);
+        if(s.matches("(?i)(?:what(?:'s| is) (?:the )?(?:current )?(?:time|date)|what time is it|today's date|time|date)[?!.]*"))
+            return new Tool("clock","",0);
+        s=s.replaceFirst("(?i)^set (?:a )?(\\d+)\\s*[- ]?\\s*(seconds?|minutes?|hours?|mins?|secs?|hrs?) timer[.!?]?$","timer for $1 $2")
+            .replaceFirst("(?i)^set (?:a )?reminder (?:for )?","remind me ");
+        if(s.matches("(?i)^(?:set |timer |alarm |remind me |show reminders|my reminders).*"))
+            s=s.replaceFirst("[.!?]$","").replaceFirst("(?i)(\\d)\\s*mins?\\b","$1 minutes").replaceFirst("(?i)(\\d)\\s*secs?\\b","$1 seconds").replaceFirst("(?i)(\\d)\\s*hrs?\\b","$1 hours");
+        m=Pattern.compile("(?i)^(?:open|launch)\\s+(.+)$").matcher(s);if(m.matches())return new Tool("open",m.group(1).trim().replaceFirst("[?!.]$",""),0);
         m=Pattern.compile("(?i)^(?:search(?: for)?|google|look up)\\s+(.+)$").matcher(s);if(m.matches())return new Tool("search",m.group(1).trim(),0);
         if(s.equalsIgnoreCase("show reminders")||s.equalsIgnoreCase("my reminders"))return new Tool("list","",0);
         m=Pattern.compile("(?i)^(?:set (?:a )?)?timer(?: for)? (\\d{1,5})\\s*(seconds?|minutes?|hours?)$").matcher(s);

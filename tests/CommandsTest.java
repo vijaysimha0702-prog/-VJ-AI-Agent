@@ -18,6 +18,13 @@ public class CommandsTest{
     verify("Remind me to call my mom","pick","call my mom",0);
     verify("Show reminders","list","",0);
     if(Commands.parse("What is Java?",ZonedDateTime.now())!=null)throw new AssertionError("not a command");
-    System.out.println("11 command parsing checks passed.");
+    verify("Set a 5-minute timer","timer","",300);
+    verify("Can you please open WhatsApp?","open","WhatsApp",0);
+    verify("Hey VJ, set a timer for 2 mins","timer","",120);
+    verify("Set a reminder in 10 mins to call Mom","reminder","call Mom",start+600000);
+    verify("What time is it?","clock","",0);
+    verify("Hello","help","",0);
+    verify("Please set an alarm for 7 am.","alarm","",420);
+    System.out.println("18 command parsing checks passed.");
   }
 }

@@ -312,7 +312,8 @@ public class MainActivity extends Activity {
         Commands.Tool t=name.isEmpty()?Commands.parse(s,ZonedDateTime.now()):null;if(t!=null){diagnosticFeature=t.type();diagnostic("CLASSIFIED","command");handle(t);return;}
         if(!BuildConfig.OFFLINE_ONLY&&remote.ready()){confirmRemoteChat(s,doc,image);return;}
         if(modelStatus==AiEngine.AVAILABLE){generate(s,doc,image,true,new RemoteAi("","",""));return;}
-        diagnostic("UNAVAILABLE","model_not_ready");append(BuildConfig.OFFLINE_ONLY?"On-device AI is not ready. Check AI status. Open, Search, Timer, Alarm and Reminder commands still work; external AI connections are blocked.":"Connect a model for open-ended chat and file analysis. Tap AI status / setup. You can still use Open, Search, Timer, Alarm and Reminder commands without a model.",false);
+        if(BuildConfig.OFFLINE_ONLY){input.setText(s);input.setSelection(input.length());attachmentName=name;attachmentText=doc;attachmentImage=image;attachmentLabel.setText(name);}
+        diagnostic("UNAVAILABLE","model_not_ready");append(BuildConfig.OFFLINE_ONLY?"On-device AI is not ready. Your draft is saved here. Tap the AI check above, then resend when ready. Open, Search, Timer, Alarm and Reminder commands still work; external AI connections are blocked.":"Connect a model for open-ended chat and file analysis. Tap AI status / setup. You can still use Open, Search, Timer, Alarm and Reminder commands without a model.",false);
     }
     void configureMedia(){
         if(BuildConfig.OFFLINE_ONLY){append("External media services are disabled in this private build.",false);return;}
@@ -340,20 +341,28 @@ public class MainActivity extends Activity {
         busy=true;send.setEnabled(false);status.setText("Searching Wikipedia…");
         worker.execute(()->{try{String result=ResearchTool.lookup(topic);runOnUiThread(()->{if(!destroyed){diagnostic("RESULT","research_result_received");busy=false;send.setEnabled(true);append(result,false);checkModel(false);}});}catch(Exception e){runOnUiThread(()->{if(!destroyed){diagnosticError(e);busy=false;send.setEnabled(true);append("Research failed: "+shortError(e),false);checkModel(false);}});}});
     }
+    void localUnavailable(boolean setup,String reason){
+        modelStatus=AiEngine.UNAVAILABLE;
+        diagnostic("AI_UNAVAILABLE",reason);
+        status.setText("Local AI unavailable • Phone tools ready");
+        modelChip.setText("Retry on-device AI check");
+        if(setup)append("VJ could not start on-device AI ("+reason+"). Private mode keeps online AI disabled. Type Help for local commands. You can retry the AI check above.",false);
+    }
     void checkModel(boolean setup){
         if(busy)return;
         if(setup)beginDiagnostic("model_setup");
         if(remote.ready()){status.setText("Configured model • "+remote.model);modelChip.setText("AI model settings");if(setup)configureModel();return;}
+        if(nano==null&&BuildConfig.OFFLINE_ONLY){localUnavailable(setup,"engine_missing");return;}
         if(nano==null){status.setText("Phone tools ready • AI not connected");modelChip.setText("Connect AI model");if(setup)configureModel();return;}
         status.setText("Checking on-device AI…");
         worker.execute(()->{try{
-            int state=nano.status();runOnUiThread(()->{if(destroyed)return;modelStatus=state;
-                if(state==AiEngine.AVAILABLE){status.setText("Gemini Nano • On device");modelChip.setText("AI ready · Tap to refresh");if(setup)new AlertDialog.Builder(this).setTitle("On-device model ready").setMessage("You can chat locally or configure an alternative model.").setPositiveButton("OK",null).setNeutralButton("Other model",(a,b)->configureModel()).show();}
-                else if(state==AiEngine.DOWNLOADABLE){status.setText("AI model not downloaded");modelChip.setText("Download on-device AI");if(setup)new AlertDialog.Builder(this).setTitle("Download Gemini Nano?").setMessage("Android AICore manages the model download. Use Wi-Fi.").setNegativeButton("Later",null).setPositiveButton("Download",(a,b)->download()).setNeutralButton("Other model",(a,b)->configureModel()).show();}
+            int state=nano.status();runOnUiThread(()->{if(destroyed)return;modelStatus=state;diagnostic("MODEL_STATUS","state_"+state);
+                if(state==AiEngine.AVAILABLE){status.setText("Gemini Nano • On device");modelChip.setText("AI ready · Tap to refresh");if(setup&&BuildConfig.OFFLINE_ONLY){append("On-device AI is ready. Type a question to test it.",false);return;}if(setup)new AlertDialog.Builder(this).setTitle("On-device model ready").setMessage("You can chat locally or configure an alternative model.").setPositiveButton("OK",null).setNeutralButton("Other model",(a,b)->configureModel()).show();}
+                else if(state==AiEngine.DOWNLOADABLE){status.setText("AI model not downloaded");modelChip.setText("Download on-device AI");if(setup)new AlertDialog.Builder(this).setTitle("Download Gemini Nano?").setMessage("Android AICore manages the model download. Use Wi-Fi.").setNegativeButton("Later",null).setPositiveButton("Download",(a,b)->download()).show();}
                 else if(state==AiEngine.DOWNLOADING){status.setText("AI model downloading");modelChip.setText("Check download progress");}
-                else{status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}
+                else if(BuildConfig.OFFLINE_ONLY){localUnavailable(setup,"device_model_unavailable");}else{status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}
             });
-        }catch(Throwable e){runOnUiThread(()->{if(!destroyed){status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}});}});
+        }catch(Throwable e){runOnUiThread(()->{if(!destroyed){if(BuildConfig.OFFLINE_ONLY){localUnavailable(setup,e.getClass().getSimpleName());return;}status.setText("AI unavailable · Phone tools ready");modelChip.setText("AI setup / connection");if(setup)configureModel();}});}});
     }
     void download(){status.setText("Downloading Android AI model…");worker.execute(()->{try{nano.download(new AiEngine.Progress(){public void update(String message){runOnUiThread(()->status.setText(message));}public void complete(){runOnUiThread(()->checkModel(false));}});}catch(Throwable e){runOnUiThread(()->append("Model download failed: "+shortError(e),false));}});}
     String shortError(Throwable e){Throwable t=e.getCause()==null?e:e.getCause();String s=t.getMessage();if(s==null||s.isBlank())s=t.getClass().getSimpleName();return s.length()>180?s.substring(0,180):s;}
@@ -412,6 +421,8 @@ public class MainActivity extends Activity {
     void handle(Commands.Tool t){
         diagnostic("TOOL_SELECTED",t.type());
         switch(t.type()){
+            case "help" -> append("I can open apps, search in your browser and set reminders. Try “Open Camera”, “What time is it?” or “Remind me in 5 minutes to call Mom”.",false);
+            case "clock" -> append(showTime(System.currentTimeMillis()),false);
             case "open" -> openApp(t.arg());
             case "search" -> launch(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+Uri.encode(t.arg()))),"Opening your browser for: "+t.arg());
             case "timer" -> launch(new Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH,(int)t.time()).putExtra(AlarmClock.EXTRA_SKIP_UI,false),"Opening Clock to confirm the timer.");
@@ -429,6 +440,7 @@ public class MainActivity extends Activity {
             if(r.activityInfo.packageName.equals(getPackageName()))continue;String label=r.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
             if(label.equals(s)||r.activityInfo.packageName.equalsIgnoreCase(s))exact.add(r);else if(label.contains(s))partial.add(r);
         }ArrayList<ResolveInfo> matches=exact.isEmpty()?partial:exact;
+        if(matches.isEmpty()&&s.equals("camera")){camera();return;}
         if(matches.isEmpty()){diagnostic("UNAVAILABLE","app_not_found");append("I couldn't find an installed app named "+q+". Try its launcher name.",false);return;}
         if(matches.size()==1){openResolved(matches.get(0));return;}
         String[] labels=matches.stream().map(r->r.loadLabel(pm).toString()).toArray(String[]::new);

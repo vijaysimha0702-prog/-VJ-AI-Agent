@@ -101,11 +101,20 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(response(main).contains("Connect a model")||response(main).contains("On-device AI is not ready"),"Disconnected model guidance missing");
             mark("Disconnected chat provides setup guidance");
 
+            if(BuildConfig.OFFLINE_ONLY){
+                runOnMainSync(()->assertTrue(main.input.getText().toString().equals("What is VJ?"),"Draft lost"));
+                mark("Unavailable offline model preserves draft");
+            }
+            submit(main,"Hello");
+            assertTrue(response(main).contains("Open Camera"),"Offline help missing");
+            submit(main,"What time is it?");
+            assertTrue(response(main).contains("•"),"Local time unavailable");
+            mark("Help and time work without an AI provider");
             Intent search=capture(main,()->{main.input.setText("Search for Java");main.send.performClick();},"search");
             assertTrue(Intent.ACTION_VIEW.equals(search.getAction()) && search.getDataString().contains("q=Java"),"Wrong browser intent");
             mark("Web search creates correct browser intent");
 
-            Intent timer=capture(main,()->{main.input.setText("Set a timer for 5 minutes");main.send.performClick();},"timer");
+            Intent timer=capture(main,()->{main.input.setText("Can you set a 5-minute timer?");main.send.performClick();},"timer");
             assertTrue(AlarmClock.ACTION_SET_TIMER.equals(timer.getAction()) && timer.getIntExtra(AlarmClock.EXTRA_LENGTH,0)==300&&!timer.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true),"Wrong timer intent");
             mark("Timer opens Clock with confirmation and correct duration");
 
