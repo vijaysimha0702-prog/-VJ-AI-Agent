@@ -82,16 +82,16 @@ public class MainActivity extends Activity {
     void privateRemove(String key){getPreferences(0).edit().remove(key).commit();PrivateStore.remove(this,"activity."+key);}
     void initLocalTts(){
         if(tts!=null)return;
-        DiagnosticLog.Trace voice=DiagnosticLog.start(this,diagnosticRun,"speech_output");
+        DiagnosticLog.Trace speechTrace=DiagnosticLog.start(this,diagnosticRun,"speech_output");
         tts=new TextToSpeech(this,result->{
             if(destroyed||tts==null)return;
             if(result==TextToSpeech.SUCCESS){
                 try{java.util.Set<android.speech.tts.Voice> voices=tts.getVoices();
-                    if(voices!=null){android.speech.tts.Voice current=tts.getVoice();if(current!=null&&!current.isNetworkConnectionRequired()){localTtsReady=true;voice.log("READY","offline_voice");return;}
+                    if(voices!=null){android.speech.tts.Voice current=tts.getVoice();if(current!=null&&!current.isNetworkConnectionRequired()){localTtsReady=true;speechTrace.log("READY","offline_voice");return;}
                         for(android.speech.tts.Voice voice:voices)if(!voice.isNetworkConnectionRequired()&&voice.getLocale().getLanguage().equals(Locale.getDefault().getLanguage())){localTtsReady=tts.setVoice(voice)==TextToSpeech.SUCCESS;break;}}
-                }catch(Exception ignored){voice.fail(ignored);return;}
+                }catch(Exception ignored){speechTrace.fail(ignored);return;}
             }
-            voice.log(localTtsReady?"READY":"UNAVAILABLE","tts_status_"+result);
+            speechTrace.log(localTtsReady?"READY":"UNAVAILABLE","tts_status_"+result);
         });
     }
     void wipePrivateData(){
