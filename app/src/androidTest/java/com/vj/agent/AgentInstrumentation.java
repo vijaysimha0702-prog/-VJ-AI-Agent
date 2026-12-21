@@ -139,6 +139,12 @@ public class AgentInstrumentation extends Instrumentation {
             String office=OfficeText.extract(new ByteArrayInputStream(zipFixture("word/document.xml","<w:document xmlns:w=\"urn:test\"><w:body><w:p><w:r><w:t>VJ office fixture</w:t></w:r></w:p></w:body></w:document>")),"sample.docx");
             assertTrue(office.contains("VJ office fixture"),"Word text extraction incorrect");
             mark("DOCX extraction from test document");
+            ByteArrayOutputStream docx=new ByteArrayOutputStream();DocumentExport.word(docx,"Original VJ report < & >");
+            assertTrue(OfficeText.extract(new ByteArrayInputStream(docx.toByteArray()),"output.docx").contains("Original VJ report < & >"),"DOCX round trip failed");
+            mark("Creates editable Word document and reads it back");
+            ByteArrayOutputStream pdf=new ByteArrayOutputStream();DocumentExport.pdf(pdf,"Original VJ report");
+            assertTrue(new String(pdf.toByteArray(),0,5,StandardCharsets.UTF_8).equals("%PDF-"),"PDF output invalid");
+            mark("Creates PDF document");
             String extracted=ResearchTool.parse("{\"query\":{\"pages\":[{\"index\":1,\"title\":\"Fixture article\",\"fullurl\":\"https://en.wikipedia.org/wiki/Fixture\",\"extract\":\"Source text\"}]}}");
             assertTrue(extracted.contains("Source text")&&extracted.contains("https://en.wikipedia.org/wiki/Fixture"),"Research link missing");
             mark("Research response parsing preserves source URLs (fixture)");
@@ -211,6 +217,25 @@ public class AgentInstrumentation extends Instrumentation {
                 clickButton("Cancel");
                 until(()->response(main).equals("Action cancelled."),"Model action did not require confirmation");
                 mark("Model-proposed action prompts for user confirmation and can be cancelled");
+                mock.request();
+
+                RemoteAi mediaProvider=new RemoteAi("http://127.0.0.1:"+mock.port()+"/v1","ci-model","");
+                byte[] fixtureImage=data.toByteArray();
+                String encoded=Base64.encodeToString(fixtureImage,Base64.NO_WRAP);
+                mock.respondRaw(new JSONObject().put("data",new JSONArray().put(new JSONObject().put("b64_json",encoded))).toString());
+                assertTrue(Arrays.equals(fixtureImage,MediaTools.generateImage(mediaProvider,"fixture-image-model","Paint a garden")),"Image generation result invalid");
+                assertTrue(mock.request().getString("model").equals("fixture-image-model"),"Image model ID missing");
+                mark("Image generation route returns model image bytes (mock server)");
+
+                mock.respondRaw(new JSONObject().put("data",new JSONArray().put(new JSONObject().put("b64_json",encoded))).toString());
+                assertTrue(Arrays.equals(fixtureImage,MediaTools.editImage(mediaProvider,"fixture-image-model","Make sky blue",fixtureImage)),"Image edit response invalid");
+                assertTrue(mock.request().getString("_multipart").contains("Make sky blue"),"Image edit prompt missing");
+                mark("Image edit multipart input and output (mock server)");
+
+                mock.respondRaw("{\"text\":\"Fixture transcript\"}");
+                assertTrue("Fixture transcript".equals(MediaTools.transcribe(mediaProvider,"fixture-audio-model","record.wav","audio/wav",new byte[]{1,2,3})),"Audio transcript invalid");
+                assertTrue(mock.request().getString("_multipart").contains("fixture-audio-model"),"Audio model ID missing");
+                mark("Audio transcription multipart input and response (mock server)");
 
                 mock.fail();
                 submit(main,"Please try another response");
@@ -248,9 +273,9 @@ public class AgentInstrumentation extends Instrumentation {
                 int length=0;String line;
                 while(!(line=readLine(in)).isEmpty())if(line.toLowerCase(Locale.ROOT).startsWith("content-length:"))length=Integer.parseInt(line.substring(15).trim());
                 byte[] body=new byte[length];int pos=0;while(pos<length){int n=in.read(body,pos,length-pos);if(n<0)throw new EOFException();pos+=n;}
-                requests.put(new JSONObject(new String(body,StandardCharsets.UTF_8)));
+                String raw=new String(body,StandardCharsets.UTF_8);requests.put(raw.trim().startsWith("{")?new JSONObject(raw):new JSONObject().put("_multipart",raw));
                 String answer=responses.poll(10,TimeUnit.SECONDS);boolean failure=answer==null||answer.equals("__FAIL__");
-                byte[] payload=(failure?"{}":new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",answer)))).toString()).getBytes(StandardCharsets.UTF_8);
+                byte[] payload=(failure?"{}":answer.startsWith("__RAW__")?answer.substring(7):new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",answer)))).toString()).getBytes(StandardCharsets.UTF_8);
                 OutputStream out=socket.getOutputStream();out.write(("HTTP/1.1 "+(failure?"503 Service Unavailable":"200 OK")+"\r\nContent-Type: application/json\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));out.write(payload);out.flush();
             }catch(Exception e){if(!server.isClosed())android.util.Log.e("VJTest","Mock HTTP error",e);}});
         }
@@ -258,6 +283,7 @@ public class AgentInstrumentation extends Instrumentation {
         int port(){return server.getLocalPort();}
         void respond(String value){responses.add(value);}
         void fail(){responses.add("__FAIL__");}
+        void respondRaw(String json){responses.add("__RAW__"+json);}
         JSONObject request()throws Exception{JSONObject obj=requests.poll(10,TimeUnit.SECONDS);if(obj==null)throw new AssertionError("Mock server did not receive request");return obj;}
         public void close()throws IOException{server.close();executor.shutdownNow();}
     }

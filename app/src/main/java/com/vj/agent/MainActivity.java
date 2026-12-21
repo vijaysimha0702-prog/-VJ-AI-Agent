@@ -32,12 +32,12 @@ public class MainActivity extends Activity {
     LinearLayout root, messages, suggestions; ScrollView scroll; EditText input; TextView status, send, modelChip;
     boolean busy=false, speak=false; boolean destroyed=false; int speechGeneration=0; TextToSpeech tts;
     ExecutorService worker=Executors.newSingleThreadExecutor();
-    AiEngine nano; RemoteAi remote; int modelStatus=-1; JSONArray history=new JSONArray(); String attachmentText="",attachmentImage="",attachmentName=""; TextView attachmentLabel; String lastReply="";
+    AiEngine nano; RemoteAi remote; int modelStatus=-1; JSONArray history=new JSONArray(); String attachmentText="",attachmentImage="",attachmentName=""; TextView attachmentLabel; String lastReply=""; byte[] attachmentAudio; String attachmentAudioType=""; byte[] lastImage; String imageModel="",audioModel="";
     final DateTimeFormatter fmt=DateTimeFormatter.ofPattern("EEE, d MMM • h:mm a",Locale.ENGLISH);
     @Override public void onCreate(Bundle b){
         super.onCreate(b); getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         try{history=new JSONArray(getPreferences(0).getString("history","[]"));}catch(Exception ignored){}
-        speak=getPreferences(0).getBoolean("speak",false);
+        speak=getPreferences(0).getBoolean("speak",false);imageModel=getPreferences(0).getString("imageModel","");audioModel=getPreferences(0).getString("audioModel","");
         remote=new RemoteAi(getPreferences(0).getString("endpoint",""),getPreferences(0).getString("model",""),"");
         try { nano=(AiEngine)Class.forName("com.vj.agent.NanoAi").getDeclaredConstructor().newInstance(); } catch(Throwable ignored) {}
         ReminderStore.channel(this);
@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
         bubble(text,user);if(!user)lastReply=text;if(!user&&speak&&tts!=null)tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"vj-"+(++speechGeneration));
     }
     void settings(){
-        String[] options={"Show reminders","Check / download AI model",speak?"Turn voice replies off":"Turn voice replies on","Clear chat","Connect AI model","Save last response as text","About privacy"};
+        String[] options={"Show reminders","Check / download AI model",speak?"Turn voice replies off":"Turn voice replies on","Clear chat","Connect AI model","Save last response as text","About privacy","Media model settings","Save last generated image","Export last response as Word","Export last response as PDF"};
         new AlertDialog.Builder(this).setTitle("VJ settings").setItems(options,(a,i)->{switch(i){
             case 0 -> showReminders();
             case 1 -> checkModel(true);
@@ -93,6 +93,10 @@ public class MainActivity extends Activity {
             case 3 -> new AlertDialog.Builder(this).setTitle("Clear local chat history?").setNegativeButton("Cancel",null).setPositiveButton("Clear",(x,y)->{if(busy){Toast.makeText(this,"Wait for the current response",0).show();return;}history=new JSONArray();getPreferences(0).edit().remove("history").apply();messages.removeAllViews();append("Ready for a fresh conversation.",false);}).show();
             case 4 -> configureModel();
             case 5 -> exportReply();
+            case 7 -> configureMedia();
+            case 8 -> saveImage();
+            case 9 -> exportDocument(true);
+            case 10 -> exportDocument(false);
             case 6 -> new AlertDialog.Builder(this).setTitle("Privacy & limitations").setMessage("Chat uses Gemini Nano if included and supported, or the model endpoint you configure. Messages and selected attachments are sent to that endpoint when connected. Your chat and reminders are stored in this app on the device. Voice recognition and text-to-speech use your selected Android providers; they may require a network. Searches open your browser. Phone commands do not require an account or paid API key; external model providers may charge. Reminders may be delayed by Android battery management. VJ does not continuously monitor the microphone. The optional cart assistant only inspects Zomato during a user-started task and never sends screen content to a model.").setPositiveButton("OK",null).show();
         }}).show();
     }
@@ -107,6 +111,8 @@ public class MainActivity extends Activity {
             Object snap=data.getExtras().get("data");if(snap instanceof Bitmap image){clearAttachment();ByteArrayOutputStream out=new ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,90,out);attachmentImage=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);attachmentName="Camera image";attachmentLabel.setText(attachmentName);}return;
         }
         if(req==42&&result==RESULT_OK&&data!=null&&data.getData()!=null){loadAttachment(data.getData());return;}
+        if((req==46||req==47)&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(req==46)DocumentExport.word(out,lastReply);else DocumentExport.pdf(out,lastReply);Toast.makeText(this,"Document saved",0).show();}catch(Exception e){Toast.makeText(this,"Document export failed",0).show();}return;}
+        if(req==45&&result==RESULT_OK&&data!=null&&data.getData()!=null&&lastImage!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(lastImage);Toast.makeText(this,"Image saved",0).show();}catch(Exception e){Toast.makeText(this,"Image save failed",0).show();}return;}
         if(req==43&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write(lastReply.getBytes(java.nio.charset.StandardCharsets.UTF_8));Toast.makeText(this,"Response saved",0).show();}catch(Exception e){Toast.makeText(this,"Could not save response",0).show();}return;}
         if(req==40&&result==RESULT_OK&&data!=null){ArrayList<String> choices=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(choices!=null&&!choices.isEmpty()){input.setText(choices.get(0));input.setSelection(input.length());}}
     }
@@ -115,17 +121,31 @@ public class MainActivity extends Activity {
     }
     void attach() {
         if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
-        i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","text/*","application/json","application/xml","application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation"});
+        i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","audio/*","video/*","text/*","application/json","application/xml","application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation"});
         try{startActivityForResult(i,42);}catch(Exception e){append("No file picker is available.",false);}
     }
-    void clearAttachment(){attachmentName="";attachmentText="";attachmentImage="";if(attachmentLabel!=null)attachmentLabel.setText("");}
+    void clearAttachment(){attachmentName="";attachmentText="";attachmentImage="";attachmentAudio=null;attachmentAudioType="";if(attachmentLabel!=null)attachmentLabel.setText("");}
     void loadAttachment(Uri uri){
         clearAttachment();
         try{
             String name="attachment";try(Cursor c=getContentResolver().query(uri,null,null,null,null)){if(c!=null&&c.moveToFirst()){int col=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(col>=0)name=c.getString(col);}}
             String type=getContentResolver().getType(uri);
             String lower=name.toLowerCase(Locale.ROOT);
-            if(lower.endsWith(".docx")||lower.endsWith(".xlsx")||lower.endsWith(".pptx")){
+            if(type!=null&&type.startsWith("audio/")){
+                try(InputStream in=getContentResolver().openInputStream(uri)){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(out.size()+n>15_000_000)throw new IOException("Audio file exceeds 15 MB");out.write(buffer,0,n);}attachmentAudio=out.toByteArray();attachmentAudioType=type;}
+                name+=" (audio; requires transcription model)";
+            }else if(type!=null&&type.startsWith("video/")){
+                android.media.MediaMetadataRetriever reader=new android.media.MediaMetadataRetriever();
+                try{reader.setDataSource(this,uri);String duration=reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);long ms=Long.parseLong(duration);if(ms<=0)throw new IOException("Invalid video duration");
+                    Bitmap contact=Bitmap.createBitmap(1280,800,Bitmap.Config.ARGB_8888);android.graphics.Canvas canvas=new android.graphics.Canvas(contact);canvas.drawColor(Color.BLACK);android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.WHITE);paint.setTextSize(25);
+                    for(int i=0;i<4;i++){long time=ms*(1+3*i)/10;Bitmap frame=Build.VERSION.SDK_INT>=27?reader.getScaledFrameAtTime(time*1000,android.media.MediaMetadataRetriever.OPTION_CLOSEST,640,360):reader.getFrameAtTime(time*1000,android.media.MediaMetadataRetriever.OPTION_CLOSEST);
+                        if(frame==null){contact.recycle();throw new IOException("Video frame unavailable");}
+                        int x=(i%2)*640,y=(i/2)*400;float scale=Math.min(640f/frame.getWidth(),360f/frame.getHeight());float w=frame.getWidth()*scale,h=frame.getHeight()*scale;
+                        canvas.drawBitmap(frame,null,new android.graphics.RectF(x+(640-w)/2,y+(360-h)/2,x+(640+w)/2,y+(360+h)/2),paint);frame.recycle();canvas.drawText(String.format(Locale.US,"%.1f s",time/1000.0),x+12,y+390,paint);
+                    }
+                    ByteArrayOutputStream out=new ByteArrayOutputStream();contact.compress(Bitmap.CompressFormat.JPEG,85,out);contact.recycle();attachmentImage=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);name+=" (4 sampled video frames; no audio)";
+                }finally{reader.release();}
+            }else if(lower.endsWith(".docx")||lower.endsWith(".xlsx")||lower.endsWith(".pptx")){
                 try(InputStream in=getContentResolver().openInputStream(uri)){attachmentText=OfficeText.extract(in,name);}
                 name+=" (extracted text)";
             }else if(lower.endsWith(".pdf")||"application/pdf".equals(type)){
@@ -148,6 +168,12 @@ public class MainActivity extends Activity {
         }catch(Exception e){clearAttachment();append("Couldn't attach file: "+shortError(e),false);}
     }
     void exportReply(){if(lastReply.isEmpty()){for(int i=history.length()-1;i>=0;i--){JSONObject o=history.optJSONObject(i);if(o!=null&&!o.optBoolean("user")){lastReply=o.optString("text");break;}}}if(lastReply.isEmpty()){Toast.makeText(this,"No response to save",0).show();return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-response.txt");startActivityForResult(i,43);}
+    void exportDocument(boolean word){
+        if(lastReply.isEmpty()){for(int i=history.length()-1;i>=0;i--){JSONObject o=history.optJSONObject(i);if(o!=null&&!o.optBoolean("user")){lastReply=o.optString("text");break;}}}
+        if(lastReply.isEmpty()){Toast.makeText(this,"No response to export",0).show();return;}
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(word?"application/vnd.openxmlformats-officedocument.wordprocessingml.document":"application/pdf").putExtra(Intent.EXTRA_TITLE,word?"VJ-response.docx":"VJ-response.pdf");
+        try{startActivityForResult(i,word?46:47);}catch(Exception e){append("No document picker available.",false);}
+    }
     void configureModel(){
         LinearLayout layout=column();layout.setPadding(d(20),d(3),d(20),0);
         TextView help=tv("Connect an OpenAI-compatible model server. A server on your own computer can run a free local model; online services may charge. The app does not include a server. The key is kept only until the app closes.",13,DIM);layout.addView(help);
@@ -160,7 +186,15 @@ public class MainActivity extends Activity {
     }
     void submitInput(){
         if(busy)return;String s=input.getText().toString().trim();if(s.isEmpty())return;if(s.length()>4000){Toast.makeText(this,"Please shorten your message",0).show();return;}
-        String name=attachmentName,doc=attachmentText,image=attachmentImage;input.setText("");append(s+(name.isEmpty()?"":"\nAttached: "+name),true);clearAttachment();
+        String name=attachmentName,doc=attachmentText,image=attachmentImage;byte[] audio=attachmentAudio;String audioType=attachmentAudioType;input.setText("");append(s+(name.isEmpty()?"":"\nAttached: "+name),true);clearAttachment();
+        if(audio!=null){if(!remote.ready()||audioModel.isBlank()){append("Connect an audio-transcription-capable server and enter its audio model ID in Media model settings.",false);return;}new AlertDialog.Builder(this).setTitle("Send recording for transcription?").setMessage("The configured model server will receive the selected audio file: "+name).setNegativeButton("Cancel",null).setPositiveButton("Transcribe",(a,b)->transcribeAudio(name,audioType,audio)).show();return;}
+        if(s.toLowerCase(Locale.ROOT).startsWith("generate image")||s.toLowerCase(Locale.ROOT).startsWith("edit image")){
+            boolean edit=s.toLowerCase(Locale.ROOT).startsWith("edit image");String prompt=s.substring(edit?10:14).trim();
+            if(prompt.isEmpty()){append("Describe the image you want.",false);return;}
+            if(!remote.ready()||imageModel.isBlank()){append("Connect a compatible image model server and set its image model ID in Media model settings. Image generation is not bundled.",false);return;}
+            if(edit&&image.isEmpty()){append("Attach an image before asking to edit it.",false);return;}
+            new AlertDialog.Builder(this).setTitle(edit?"Edit image with model server?":"Generate image with model server?").setMessage("Your prompt"+(edit?" and attachment":"")+" will be sent to your configured backend. A hosted backend may charge.").setNegativeButton("Cancel",null).setPositiveButton("Continue",(a,b)->createImage(prompt,edit?image:"")).show();return;
+        }
         if(name.isEmpty()&&s.toLowerCase(Locale.ROOT).startsWith("remember that ")){
             String value=s.substring(14).trim();if(value.isEmpty()){append("Tell me what preference to remember.",false);return;}
             new AlertDialog.Builder(this).setTitle("Save preference?").setMessage("This preference is stored on your phone and included in future AI chat context: "+value)
@@ -177,6 +211,26 @@ public class MainActivity extends Activity {
         Commands.Tool t=name.isEmpty()?Commands.parse(s,ZonedDateTime.now()):null;if(t!=null){handle(t);return;}
         if(remote.ready()||modelStatus==AiEngine.AVAILABLE){generate(s,doc,image);return;}
         append("Connect a model for open-ended chat and file analysis. Tap AI status / setup. You can still use Open, Search, Timer, Alarm and Reminder commands without a model.",false);
+    }
+    void configureMedia(){
+        LinearLayout panel=column();panel.setPadding(d(20),d(5),d(20),0);panel.addView(tv("These are optional model IDs on your already configured server. Only compatible endpoints work. No image or transcription model is bundled.",13,DIM));
+        EditText im=new EditText(this);im.setHint("Image model ID");im.setText(imageModel);panel.addView(im);EditText au=new EditText(this);au.setHint("Audio transcription model ID");au.setText(audioModel);panel.addView(au);
+        new AlertDialog.Builder(this).setTitle("Media model settings").setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Save",(a,b)->{imageModel=im.getText().toString().trim();audioModel=au.getText().toString().trim();getPreferences(0).edit().putString("imageModel",imageModel).putString("audioModel",audioModel).apply();}).show();
+    }
+    void saveImage(){if(lastImage==null){Toast.makeText(this,"No generated image to save",0).show();return;}startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"VJ-image.png"),45);}
+    void transcribeAudio(String name,String type,byte[] audio){
+        busy=true;send.setEnabled(false);status.setText("Transcribing with configured model…");RemoteAi p=remote;String model=audioModel;
+        worker.execute(()->{try{String result=MediaTools.transcribe(p,model,name.replace(" (audio; requires transcription model)",""),type,audio);runOnUiThread(()->{if(!destroyed){done();append("Transcript:\n"+result,false);}});}catch(Exception e){runOnUiThread(()->{if(!destroyed){done();append("Transcription failed: "+shortError(e),false);}});}});
+    }
+    void createImage(String prompt,String source){
+        busy=true;send.setEnabled(false);status.setText("Creating image…");RemoteAi p=remote;String model=imageModel;
+        worker.execute(()->{try{
+            byte[] result=source.isEmpty()?MediaTools.generateImage(p,model,prompt):MediaTools.editImage(p,model,prompt,android.util.Base64.decode(source,android.util.Base64.DEFAULT));
+            BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(result,0,result.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0||(long)bounds.outWidth*bounds.outHeight>16_000_000)throw new IOException("Invalid or excessive image dimensions");
+            Bitmap bitmap=BitmapFactory.decodeByteArray(result,0,result.length);if(bitmap==null)throw new IOException("Invalid image response");
+            ByteArrayOutputStream png=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,png);byte[] saved=png.toByteArray();
+            runOnUiThread(()->{if(!destroyed){done();lastImage=saved;append("Image received from configured model. Save it using the button below.",false);ImageView img=new ImageView(this);img.setImageBitmap(bitmap);img.setAdjustViewBounds(true);img.setScaleType(ImageView.ScaleType.FIT_CENTER);messages.addView(img,new LinearLayout.LayoutParams(-1,d(280)));messages.addView(pill("Save image",PANEL,GREEN,this::saveImage));scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}else bitmap.recycle();});
+        }catch(Exception e){runOnUiThread(()->{if(!destroyed){done();append("Image generation/editing failed: "+shortError(e),false);}});}});
     }
     void research(String topic){
         busy=true;send.setEnabled(false);status.setText("Searching Wikipedia…");

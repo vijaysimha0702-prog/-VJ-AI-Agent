@@ -19,9 +19,9 @@ VJ is an independent implementation of useful capabilities, not a clone or a fro
 | Tap, type, scroll | Bounded Zomato node actions, exact restaurant and item matches, add once and verify cart signal. | UI can vary; stop on ambiguous controls and customization. No checkout or payment. |
 | Memory | Local explicit preference save/show/forget, conversation history. | Retrieval/semantic memory and permission review. |
 | Research | Wikipedia-backed linked article extracts; browser query. | Multi-source web retrieval, primary-source validation, cited synthesis. |
-| Office/PDF | Bounded OOXML text extraction for DOCX, XLSX, PPTX; PDF first page image only; text/image uploads. | Test more fixtures, full PDF extraction/OCR, editable Office creation. |
-| Image generation/editing | Not implemented. | Integrate a suitable local diffusion engine or authorized provider. |
-| Audio/video understanding | Not implemented. | Add audio processing, transcription, and video sampling; model validation. |
-| Data analysis and creation | Text export only. | Sandboxed computation, editable documents, spreadsheets and presentations. |
+| Office/PDF | Bounded OOXML text extraction for DOCX, XLSX, PPTX; PDF first page image only; text/image uploads. | Basic editable DOCX and PDF exports added; full PDF extraction/OCR and spreadsheet/presentation creation remain. |
+| Image generation/editing | Optional OpenAI-compatible image endpoints; generated image preview and PNG export. | Needs a compatible local or authorized remote model and real-provider validation. |
+| Audio/video understanding | Optional audio transcription endpoint; four sampled video frames as a contact sheet. | Real-provider tests; full video/audio understanding and streaming are not implemented. |
+| Data analysis and creation | Text, basic editable Word and paginated PDF export. | Sandboxed computation, spreadsheet and presentation creation. |
 | Phone actions | Open app, browser search, alarms, timers, reminders. | Android emulator checks and real-device verification. |
 | Testing | JVM command and simulated cart tests; Android instrumentation workflow. | Require green emulator tests before providing an installation build. Nano inference and live Zomato remain real-device gates. |
