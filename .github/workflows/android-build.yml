@@ -1,0 +1,42 @@
+name: Android APK build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [Base, Nano]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Configure Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install platform
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Test local command parser
+        run: |
+          mkdir -p parser-test
+          javac -d parser-test app/src/main/java/com/vj/agent/Commands.java tests/CommandsTest.java
+          java -cp parser-test com.vj.agent.CommandsTest
+      - name: Build APK
+        run: gradle --no-daemon :app:assemble${{ matrix.flavor }}Debug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VJ-Agent-${{ matrix.flavor }}-debug
+          path: app/build/outputs/apk/*/debug/*.apk
+          if-no-files-found: error

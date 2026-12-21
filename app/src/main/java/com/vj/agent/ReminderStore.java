@@ -1,0 +1,37 @@
+package com.vj.agent;
+import android.app.*;
+import android.content.*;
+import android.os.Build;
+import org.json.*;
+import java.util.*;
+
+final class ReminderStore {
+    static final String CHANNEL="vj_reminders";
+    static synchronized JSONArray list(Context c) {
+        try { return new JSONArray(c.getSharedPreferences("reminders",0).getString("entries","[]")); }
+        catch(JSONException e) { return new JSONArray(); }
+    }
+    static synchronized void save(Context c, JSONArray a) { c.getSharedPreferences("reminders",0).edit().putString("entries",a.toString()).commit(); }
+    static synchronized int add(Context c,String label,long when) throws JSONException {
+        int id=(int)(System.currentTimeMillis()&0x7fffffff);
+        JSONArray a=list(c);
+        while (contains(a,id)) id=(id+1)&0x7fffffff;
+        JSONObject o=new JSONObject(); o.put("id",id);o.put("label",label);o.put("when",when);a.put(o);save(c,a);
+        try { schedule(c,id,when); } catch(RuntimeException e) { remove(c,id); throw e; }
+        return id;
+    }
+    static boolean contains(JSONArray a,int id){for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null&&a.optJSONObject(i).optInt("id")==id)return true;return false;}
+    static PendingIntent pending(Context c,int id){return PendingIntent.getBroadcast(c,id,new Intent(c,ReminderReceiver.class).putExtra("id",id),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
+    static void schedule(Context c,int id,long when){
+        AlarmManager a=c.getSystemService(AlarmManager.class);
+        a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(when,System.currentTimeMillis()+1000),pending(c,id));
+    }
+    static synchronized void remove(Context c,int id){
+        JSONArray old=list(c),next=new JSONArray();
+        for(int i=0;i<old.length();i++){JSONObject j=old.optJSONObject(i);if(j!=null&&j.optInt("id")!=id)next.put(j);}
+        save(c,next); c.getSystemService(AlarmManager.class).cancel(pending(c,id));
+    }
+    static void channel(Context c){
+        c.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"VJ reminders",NotificationManager.IMPORTANCE_HIGH));
+    }
+}
