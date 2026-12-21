@@ -5,6 +5,7 @@ final class RemoteAi {
  RemoteAi(String endpoint,String model,String key){this.endpoint=endpoint.replaceAll("/+$","");this.model=model;this.key=key;}
  boolean ready(){return !endpoint.isEmpty()&&!model.isEmpty();}
  void validate() throws Exception{
+   if(BuildConfig.OFFLINE_ONLY)throw new IOException("External models are disabled in the private offline build");
    if(!ready())throw new IOException("Enter endpoint and model ID");
    URI u=new URI(endpoint);
    if(u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null)throw new IOException("Invalid endpoint URL");

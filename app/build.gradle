@@ -6,18 +6,24 @@ android {
         applicationId 'com.vj.agent'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
         testInstrumentationRunner 'com.vj.agent.AgentInstrumentation'
     }
     flavorDimensions += 'engine'
     productFlavors {
-        base { dimension 'engine' }
-        nano { dimension 'engine'; minSdk 26 }
+        base { dimension 'engine'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false' }
+        nano { dimension 'engine'; minSdk 26; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false' }
+        offline { dimension 'engine'; minSdk 26; applicationIdSuffix '.offline'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true' }
     }
+    buildFeatures { buildConfig true }
+    sourceSets { offline.java.srcDirs += 'src/nano/java' }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-dependencies { nanoImplementation 'com.google.mlkit:genai-prompt:1.0.0' }
+dependencies {
+    nanoImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+    offlineImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+}

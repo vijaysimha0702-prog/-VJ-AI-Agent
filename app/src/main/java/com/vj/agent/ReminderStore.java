@@ -8,10 +8,10 @@ import java.util.*;
 final class ReminderStore {
     static final String CHANNEL="vj_reminders";
     static synchronized JSONArray list(Context c) {
-        try { return new JSONArray(c.getSharedPreferences("reminders",0).getString("entries","[]")); }
+        try { return new JSONArray(PrivateStore.migrate(c,c.getSharedPreferences("reminders",0),"entries","reminders","[]")); }
         catch(JSONException e) { return new JSONArray(); }
     }
-    static synchronized void save(Context c, JSONArray a) { c.getSharedPreferences("reminders",0).edit().putString("entries",a.toString()).commit(); }
+    static synchronized void save(Context c, JSONArray a) { if(!PrivateStore.put(c,"reminders",a.toString()))throw new IllegalStateException("Private reminder storage is unavailable"); }
     static synchronized int add(Context c,String label,long when) throws JSONException {
         int id=(int)(System.currentTimeMillis()&0x7fffffff);
         JSONArray a=list(c);
@@ -30,6 +30,10 @@ final class ReminderStore {
         JSONArray old=list(c),next=new JSONArray();
         for(int i=0;i<old.length();i++){JSONObject j=old.optJSONObject(i);if(j!=null&&j.optInt("id")!=id)next.put(j);}
         save(c,next); c.getSystemService(AlarmManager.class).cancel(pending(c,id));
+    }
+    static synchronized void clear(Context c){
+        JSONArray a=list(c);for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null)c.getSystemService(AlarmManager.class).cancel(pending(c,o.optInt("id")));}
+        c.getSharedPreferences("reminders",0).edit().clear().commit();PrivateStore.remove(c,"reminders");c.getSystemService(NotificationManager.class).cancelAll();
     }
     static void channel(Context c){
         c.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"VJ reminders",NotificationManager.IMPORTANCE_HIGH));

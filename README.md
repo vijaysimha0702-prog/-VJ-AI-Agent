@@ -50,3 +50,14 @@ See [capability roadmap](docs/CAPABILITIES.md). VJ can now attempt a bounded car
 ## Optional media and document tools (1.2)
 
 Configure separate image and audio models on an OpenAI-compatible server that actually provides the relevant endpoints. Generate or edit images, transcribe an attached audio file after consent, and sample four frames of a video for visual analysis. The video contact sheet does not transmit audio or analyze every frame. Save an AI answer as editable DOCX, PDF, or plain text; save generated images as PNG. No paid provider is required by the app itself, but the selected server may incur charges. Mock-server tests do not establish real model quality.
+
+
+## Private installation (1.3)
+
+Choose **VJ-Agent-tested-offline-debug** (the separate VJ Agent Private app, package `com.vj.agent.offline`) after the GitHub emulator job passes. Its merged app manifest removes INTERNET permission, so VJ cannot directly use online model, research, image or transcription endpoints. The standard build also now asks for each remote model request, with recent history and saved memory excluded unless specifically selected. No API key is persisted.
+
+Both builds encrypt chat, preferences, model settings, reminders and pending cart results using AES-GCM and an Android Keystore key, disable backup and protect the app window against ordinary screen capture. Existing standard-app plaintext values are migrated to encrypted storage when read; a new private installation starts empty. Delete all local private data in VJ settings cancels saved reminders, clears local data and deletes the encryption key. User-exported files and data handled by other apps are outside VJ's control.
+
+On-device voice recognition is used if an installed provider supports it; the offline build will not use a network recognizer. Voice replies use installed non-network TTS voices. The offline build includes experimental Gemini Nano integration, but availability varies by device and the system may download the local model. It does not package model weights. Opening Zomato, a browser or camera explicitly hands control to the chosen external app, whose own data handling and network use are not controlled by VJ. Use a trusted keyboard and device, and be cautious with accessibility services, shared files and lock-screen notifications. This is not a claim of complete device-level privacy, zero third-party telemetry, or security on a compromised phone.
+
+The offline APK is built and functionally tested on an emulator; real on-device Gemini Nano inference, microphone and Zomato compatibility still need a physical-phone test. Do not enter sensitive information in the older online-capable app. Debug signing keys can differ across CI runners.

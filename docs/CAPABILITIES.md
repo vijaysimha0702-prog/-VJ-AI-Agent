@@ -25,3 +25,7 @@ VJ is an independent implementation of useful capabilities, not a clone or a fro
 | Data analysis and creation | Text, basic editable Word and paginated PDF export. | Sandboxed computation, spreadsheet and presentation creation. |
 | Phone actions | Open app, browser search, alarms, timers, reminders. | Android emulator checks and real-device verification. |
 | Testing | JVM command and simulated cart tests; Android instrumentation workflow. | Require green emulator tests before providing an installation build. Nano inference and live Zomato remain real-device gates. |
+
+## 1.3 privacy gate
+
+Separate offline APK strips Internet permission, denies model endpoints and direct research, uses encrypted Keystore-backed local storage, disables backup and protects the chat window. Standard flavor prompts before each remote inference request; history and memory are not included by default. Emulator checks verify encryption, migration, data deletion, backup and screen flags, absence of Internet permission in offline flavor, and remote consent. Real Nano inference and phone compatibility remain unverified. External apps may independently use their own networks.

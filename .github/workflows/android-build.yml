@@ -9,7 +9,12 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  base:
+  functional:
+    name: Test ${{ matrix.flavor }}
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [base, offline]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -36,7 +41,10 @@ jobs:
       - name: JVM test suites
         run: bash tests/run-jvm-tests.sh
       - name: Compile APK and Android instrumentation
-        run: gradle --no-daemon :app:assembleBaseDebug :app:assembleBaseDebugAndroidTest
+        run: |
+          FLAVOR="${{ matrix.flavor }}"
+          CAP="${FLAVOR^}"
+          gradle --no-daemon ":app:assemble${CAP}Debug" ":app:assemble${CAP}DebugAndroidTest"
       - name: Enable hardware acceleration on the CI runner
         run: |
           test -c /dev/kvm
@@ -50,19 +58,19 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash tests/run-emulator-tests.sh
+          script: bash tests/run-emulator-tests.sh ${{ matrix.flavor }}
       - name: Save test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: VJ-Android-test-output
-          path: android-test-output.txt
+          name: VJ-Android-test-output-${{ matrix.flavor }}
+          path: android-test-output-${{ matrix.flavor }}.txt
           if-no-files-found: ignore
       - name: Upload tested APK
         uses: actions/upload-artifact@v4
         with:
-          name: VJ-Agent-tested-base-debug
-          path: app/build/outputs/apk/base/debug/*.apk
+          name: VJ-Agent-tested-${{ matrix.flavor }}-debug
+          path: app/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk
           if-no-files-found: error
   nano:
     runs-on: ubuntu-latest

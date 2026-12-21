@@ -37,7 +37,7 @@ public class CartAccessibilityService extends AccessibilityService {
     private void finish(String message){
         boolean wasActive=workflow!=null;workflow=null;handler.removeCallbacks(tick);
         if(overlay!=null){try{getSystemService(WindowManager.class).removeView(overlay);}catch(RuntimeException ignored){}overlay=null;progress=null;}
-        if(wasActive){getSharedPreferences("cart_result",0).edit().putString("message",message).apply();Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
+        if(wasActive){PrivateStore.put(this,"cart_result",message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
     }
     private void advance(){
         if(workflow==null)return;

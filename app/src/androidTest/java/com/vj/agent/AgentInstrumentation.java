@@ -91,14 +91,14 @@ public class AgentInstrumentation extends Instrumentation {
         try {
             Context c = getTargetContext();
             if(Build.VERSION.SDK_INT>=33) getUiAutomation().grantRuntimePermission(c.getPackageName(), Manifest.permission.POST_NOTIFICATIONS);
-            c.getSharedPreferences("reminders",0).edit().clear().commit();
+            ReminderStore.clear(c);PrivateStore.clear(c);
             a=launch(); idle();
             MainActivity main=a;
             assertTrue(main.input!=null && main.send!=null, "Missing input or send");
             mark("App launches; chat composer is present");
 
             submit(main,"What is VJ?");
-            assertTrue(response(main).contains("Connect a model"),"Disconnected model guidance missing");
+            assertTrue(response(main).contains("Connect a model")||response(main).contains("On-device AI is not ready"),"Disconnected model guidance missing");
             mark("Disconnected chat provides setup guidance");
 
             Intent search=capture(main,()->{main.input.setText("Search for Java");main.send.performClick();},"search");
@@ -122,13 +122,15 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(open.getComponent()!=null&&packageName.equals(open.getComponent().getPackageName()),"Wrong app component");
             mark("Installed app command resolves and launches target component");
 
-            Intent speech=capture(main,main::voice,"voice");
+            if(!BuildConfig.OFFLINE_ONLY){
+            Intent speech=capture(main,main::externalVoice,"voice");
             assertTrue(RecognizerIntent.ACTION_RECOGNIZE_SPEECH.equals(speech.getAction()),"Voice provider intent wrong");
             runOnMainSync(()->{ArrayList<String> words=new ArrayList<>();words.add("Open Camera");main.onActivityResult(40,Activity.RESULT_OK,new Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,words));});
             AtomicReference<String> voiceText=new AtomicReference<>();
             runOnMainSync(()->voiceText.set(main.input.getText().toString()));
             assertTrue("Open Camera".equals(voiceText.get()),"Voice transcript not inserted");
             mark("Voice intent and simulated transcript handoff");
+            }
 
             Intent attach=capture(main,main::attach,"attach");
             assertTrue(Intent.ACTION_OPEN_DOCUMENT.equals(attach.getAction()),"Document picker action incorrect");
@@ -183,22 +185,55 @@ public class AgentInstrumentation extends Instrumentation {
             c.getSystemService(NotificationManager.class).cancel(notificationId);
             mark("Reminder receiver posts a real Android notification and clears completed entry");
 
+            String secret="unique-private-fixture-2026";
+            assertTrue(PrivateStore.put(c,"privacy.test",secret),"Private encryption write failed");
+            String stored=c.getSharedPreferences(PrivateStore.FILE,0).getString("privacy.test","");
+            assertTrue(stored.startsWith("v1:")&&!stored.contains(secret)&&secret.equals(PrivateStore.get(c,"privacy.test","")),"Private vault round trip failed");
+            assertTrue(PrivateStore.put(c,"privacy.test",secret)&&!stored.equals(c.getSharedPreferences(PrivateStore.FILE,0).getString("privacy.test","")),"Encryption IV reused");
+            c.getSharedPreferences(PrivateStore.FILE,0).edit().putString("privacy.swapped",stored).commit();
+            assertTrue("blocked".equals(PrivateStore.get(c,"privacy.swapped","blocked")),"AAD did not block ciphertext swap");
+            mark("Android Keystore encryption, randomized ciphertext and authenticated key binding");
+            c.getSharedPreferences("privacy_legacy",0).edit().putString("legacy",secret).commit();
+            assertTrue(secret.equals(PrivateStore.migrate(c,c.getSharedPreferences("privacy_legacy",0),"legacy","privacy.migrated",""))&&!c.getSharedPreferences("privacy_legacy",0).contains("legacy"),"Legacy migration failed");
+            assertTrue(!main.getPreferences(0).contains("history")&&c.getSharedPreferences(PrivateStore.FILE,0).getString("activity.history","").startsWith("v1:"),"History is not encrypted");
+            mark("Legacy plaintext migration and encrypted chat history");
+            assertTrue((c.getApplicationInfo().flags&ApplicationInfo.FLAG_ALLOW_BACKUP)==0,"Backup enabled");
+            assertTrue((main.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Secure window absent");
+            mark("App backup disabled and chat screen protected");
+            if(BuildConfig.OFFLINE_ONLY){
+                assertTrue(c.checkSelfPermission(Manifest.permission.INTERNET)==PackageManager.PERMISSION_DENIED,"Offline APK has internet permission");
+                boolean blocked=false;try{new RemoteAi("https://example.com/v1","model","").validate();}catch(IOException e){blocked=true;}
+                assertTrue(blocked,"Offline APK allows a remote model");
+                mark("Offline package has no Internet permission and rejects model servers");
+                submit(main,"Research private fixture");
+                assertTrue(response(main).contains("disabled"),"Offline research not blocked");
+                mark("Offline direct research blocked");
+            }
+            if(!BuildConfig.OFFLINE_ONLY){
             for(RemoteAi bad:List.of(new RemoteAi("http://example.com/v1","model",""),new RemoteAi("http://127.0.0.1:1234/v1","model","secret"),new RemoteAi("https://user:pass@example.com/v1","model",""))){
                 boolean rejected=false;try{bad.validate();}catch(IOException e){rejected=true;}assertTrue(rejected,"Insecure model connection accepted");
             }
             mark("Model endpoint rejects public HTTP, unencrypted keys and credentials in URLs");
             try(MockServer mock=new MockServer()){
                 runOnMainSync(()->{main.remote=new RemoteAi("http://127.0.0.1:"+mock.port()+"/v1","ci-model","");main.checkModel(false);});
+                submit(main,"Private text should stay local");
+                clickButton("Cancel");
+                until(()->response(main).equals("Request not sent."),"Remote consent cancellation not shown");
+                assertTrue(mock.requests.isEmpty(),"Cancelled remote request reached provider");
+                mark("Remote chat requires explicit per-request consent");
                 mock.respond("Fixture AI says hello");
                 submit(main,"Explain AI simply");
+                clickButton("Send once");
                 until(()->response(main).equals("Fixture AI says hello"),"Chat response not displayed");
                 JSONObject req=mock.request();
                 assertTrue("ci-model".equals(req.getString("model"))&&req.getJSONArray("messages").getJSONObject(0).getString("content").contains("Explain AI simply"),"Wrong model request");
-                mark("End-to-end chat HTTP request and rendered response (mock model)");
+                assertTrue(!req.toString().contains("Private text should stay local"),"Default remote request leaked chat history");
+                mark("End-to-end approved chat request, with historical context excluded by default (mock model)");
 
                 mock.respond("Fixture document answer");
                 runOnMainSync(()->{main.attachmentName="notes.txt";main.attachmentText="VJ_DOCUMENT_FIXTURE";});
                 submit(main,"Summarize notes");
+                clickButton("Send once");
                 until(()->response(main).equals("Fixture document answer"),"Document reply missing");
                 assertTrue(mock.request().getJSONArray("messages").getJSONObject(0).getString("content").contains("VJ_DOCUMENT_FIXTURE"),"Attached document lost");
                 mark("Text attachment reaches model and response renders (mock model)");
@@ -207,6 +242,7 @@ public class AgentInstrumentation extends Instrumentation {
                 mock.respond("Fixture image answer");
                 runOnMainSync(()->{main.attachmentName="image.jpg";main.attachmentImage=Base64.encodeToString(data.toByteArray(),Base64.NO_WRAP);});
                 submit(main,"Describe this image");
+                clickButton("Send once");
                 until(()->response(main).equals("Fixture image answer"),"Image reply missing");
                 JSONArray content=mock.request().getJSONArray("messages").getJSONObject(0).getJSONArray("content");
                 assertTrue(content.getJSONObject(1).getJSONObject("image_url").getString("url").startsWith("data:image/jpeg;base64,"),"Image data not included");
@@ -214,6 +250,7 @@ public class AgentInstrumentation extends Instrumentation {
 
                 mock.respond("ACTION: open Settings");
                 submit(main,"Could you launch settings?");
+                clickButton("Send once");
                 clickButton("Cancel");
                 until(()->response(main).equals("Action cancelled."),"Model action did not require confirmation");
                 mark("Model-proposed action prompts for user confirmation and can be cancelled");
@@ -239,13 +276,19 @@ public class AgentInstrumentation extends Instrumentation {
 
                 mock.fail();
                 submit(main,"Please try another response");
+                clickButton("Send once");
                 until(()->response(main).contains("HTTP 503"),"Model failure not reported");
                 mark("Model HTTP failure results in recoverable error");
+            }
             }
             runOnMainSync(()->main.finish());idle();a=launch();idle();MainActivity reopened=a;
             AtomicReference<Integer> count=new AtomicReference<>(0);runOnMainSync(()->count.set(reopened.history.length()));
             assertTrue(count.get()>0,"Chat history lost after activity recreation");
-            mark("Chat history survives activity recreation");
+            mark("Encrypted chat history survives activity recreation");
+            runOnMainSync(reopened::wipePrivateData);clickButton("Delete all");
+            until(()->c.getSharedPreferences(PrivateStore.FILE,0).getAll().isEmpty(),"Private vault not cleared");
+            assertTrue(ReminderStore.list(c).length()==0,"Reminders not cleared");
+            mark("Delete all wipes encrypted vault and reminders");
             result.putString("stream","\nVJ_TESTS_PASSED: "+passed.size()+" Android checks\n"+String.join("\n",passed)+"\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable e){
