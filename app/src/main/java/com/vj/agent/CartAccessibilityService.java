@@ -14,6 +14,7 @@ public class CartAccessibilityService extends AccessibilityService {
     static volatile CartAccessibilityService connected;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private CartWorkflow workflow;
+    private CartWorkflow.Request request;
     private long started; private boolean sawTarget;
     private LinearLayout overlay; private TextView progress;
     private final Runnable tick=this::advance;
@@ -23,7 +24,7 @@ public class CartAccessibilityService extends AccessibilityService {
     @Override public void onDestroy(){finish("Cart session stopped");if(connected==this)connected=null;super.onDestroy();}
     boolean begin(CartWorkflow.Request r){
         if(workflow!=null)finish("Previous session ended");
-        workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;
+        request=r;workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;
         try{
             overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setPadding(18,12,18,12);overlay.setBackgroundColor(0xff173246);
             progress=new TextView(this);progress.setTextColor(0xffffffff);progress.setText("VJ • Finding restaurant");progress.setTextSize(13);overlay.addView(progress);
@@ -58,6 +59,13 @@ public class CartAccessibilityService extends AccessibilityService {
             if(step.kind()!=CartWorkflow.Kind.WAIT){
                 AccessibilityNodeInfo n=androidNodes.get(step.node());
                 if(!n.refresh()||!CartWorkflow.TARGET.contentEquals(n.getPackageName())){finish("Screen changed. No further action taken.");return;}
+                CartWorkflow.Node original=nodes.get(step.node());Rect currentBounds=new Rect();n.getBoundsInScreen(currentBounds);
+                if(!original.text().equals(str(n.getText()))||!original.description().equals(str(n.getContentDescription()))||original.top()!=currentBounds.top||original.bottom()!=currentBounds.bottom){
+                    finish("Control changed since screen inspection. No further action taken.");return;
+                }
+                if(step.kind()==CartWorkflow.Kind.CLICK&&step.value().equals("Add one selected item")&&!containsExactItemNear(n,request.item())){
+                    finish("Cannot re-confirm that ADD belongs to the chosen item. No item added.");return;
+                }
                 boolean ok=false;
                 if(step.kind()==CartWorkflow.Kind.TYPE){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,step.value());ok=n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}
                 else if(step.kind()==CartWorkflow.Kind.CLICK)ok=n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
@@ -67,6 +75,19 @@ public class CartAccessibilityService extends AccessibilityService {
             handler.postDelayed(tick,step.kind()==CartWorkflow.Kind.WAIT?1000:1500);
         }catch(RuntimeException ex){finish("Screen could not be interpreted safely.");}
         finally{for(AccessibilityNodeInfo n:androidNodes)try{n.recycle();}catch(Exception ignored){}}
+    }
+    private boolean containsExactItemNear(AccessibilityNodeInfo action,String item){
+        AccessibilityNodeInfo current=action.getParent();
+        try{
+            for(int level=0;level<3&&current!=null;level++){
+                if(current.getChildCount()>12)return false;
+                List<AccessibilityNodeInfo> matching=current.findAccessibilityNodeInfosByText(item);int count=0;
+                try{for(AccessibilityNodeInfo candidate:matching)if(CartWorkflow.normalize(str(candidate.getText())).equals(CartWorkflow.normalize(item))||CartWorkflow.normalize(str(candidate.getContentDescription())).equals(CartWorkflow.normalize(item)))count++;}
+                finally{for(AccessibilityNodeInfo candidate:matching)candidate.recycle();}
+                if(count==1)return true;if(count>1)return false;
+                AccessibilityNodeInfo parent=current.getParent();current.recycle();current=parent;
+            }return false;
+        }finally{if(current!=null)current.recycle();}
     }
     private void collect(AccessibilityNodeInfo n,int parent,List<AccessibilityNodeInfo> androidNodes,List<CartWorkflow.Node> nodes,int depth){
         if(n==null)return;
