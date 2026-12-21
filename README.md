@@ -42,3 +42,7 @@ Your selected model receives prompts and attachments. API keys are held in memor
 ## Test status
 
 Eleven basic command parser checks pass on the JVM. Base APK was manually compiled, dexed, aligned, signed and signature-verified. UI, microphone, notifications and model inference require physical-device testing. The Nano flavor has not been compiled or runtime tested yet.
+
+## Expanded prototype and test gate
+
+See [capability roadmap](docs/CAPABILITIES.md). VJ can now attempt a bounded cart task with exact restaurant and item names, using Android accessibility only after explicit permission. It never places an order or pays. The Zomato flow is tested against simulated screen trees; actual third-party layouts require compatibility testing on a physical device. Camera thumbnails, limited Office extraction, Wikipedia article lookup, and explicit preference memory are added. The GitHub workflow runs JVM and Android emulator tests before publishing a tested base APK. The experimental Nano flavor is compile-only until real-device inference verification.

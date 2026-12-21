@@ -1,0 +1,264 @@
+package com.vj.agent;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.os.*;
+import android.provider.AlarmClock;
+import android.speech.RecognizerIntent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.graphics.Bitmap;
+import android.util.Base64;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+
+/** Device/emulator smoke and integration tests. No paid APIs or external accounts. */
+public class AgentInstrumentation extends Instrumentation {
+    private final List<String> passed = new ArrayList<>();
+    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+
+    private void assertTrue(boolean value, String description) {
+        if (!value) throw new AssertionError(description);
+    }
+    private void mark(String text) {
+        passed.add(text);
+        Bundle status = new Bundle();
+        status.putString("stream", "\nPASS: " + text);
+        sendStatus(0, status);
+    }
+    private void idle() { waitForIdleSync(); }
+    private void until(BooleanSupplier condition, String message) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 12000;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            idle();
+            if (condition.getAsBoolean()) return;
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError(message);
+    }
+    private String response(MainActivity a) {
+        AtomicReference<String> last = new AtomicReference<>("");
+        runOnMainSync(() -> last.set(a.lastReply));
+        return last.get();
+    }
+    private void submit(MainActivity a, String text) {
+        runOnMainSync(() -> { a.input.setText(text); a.send.performClick(); });
+        idle();
+    }
+    private void clickButton(String text) throws Exception {
+        until(() -> {
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root == null) return false;
+            for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(text)) {
+                if (node.getText() != null && text.equalsIgnoreCase(node.getText().toString()) && node.isEnabled() && node.isClickable()) {
+                    return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
+            }
+            return false;
+        }, "Dialog button not clickable: "+text);
+    }
+    private Intent capture(MainActivity a, Runnable action, String label) throws Exception {
+        AtomicReference<Intent> seen = new AtomicReference<>();
+        ActivityMonitor monitor = new ActivityMonitor() {
+            @Override public ActivityResult onStartActivity(Intent intent) {
+                seen.set(new Intent(intent));
+                return new ActivityResult(Activity.RESULT_CANCELED, null);
+            }
+        };
+        addMonitor(monitor);
+        try {
+            runOnMainSync(action);
+            idle();
+            assertTrue(seen.get()!=null, "No intent for "+label);
+            return seen.get();
+        } finally { removeMonitor(monitor); }
+    }
+    private MainActivity launch() {
+        return (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    @Override public void onStart() {
+        Bundle result = new Bundle();
+        MainActivity a=null;
+        try {
+            Context c = getTargetContext();
+            if(Build.VERSION.SDK_INT>=33) getUiAutomation().grantRuntimePermission(c.getPackageName(), Manifest.permission.POST_NOTIFICATIONS);
+            c.getSharedPreferences("reminders",0).edit().clear().commit();
+            a=launch(); idle();
+            MainActivity main=a;
+            assertTrue(main.input!=null && main.send!=null, "Missing input or send");
+            mark("App launches; chat composer is present");
+
+            submit(main,"What is VJ?");
+            assertTrue(response(main).contains("Connect a model"),"Disconnected model guidance missing");
+            mark("Disconnected chat provides setup guidance");
+
+            Intent search=capture(main,()->{main.input.setText("Search for Java");main.send.performClick();},"search");
+            assertTrue(Intent.ACTION_VIEW.equals(search.getAction()) && search.getDataString().contains("q=Java"),"Wrong browser intent");
+            mark("Web search creates correct browser intent");
+
+            Intent timer=capture(main,()->{main.input.setText("Set a timer for 5 minutes");main.send.performClick();},"timer");
+            assertTrue(AlarmClock.ACTION_SET_TIMER.equals(timer.getAction()) && timer.getIntExtra(AlarmClock.EXTRA_LENGTH,0)==300&&!timer.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true),"Wrong timer intent");
+            mark("Timer opens Clock with confirmation and correct duration");
+
+            Intent alarm=capture(main,()->{main.input.setText("Alarm at 7:30 pm");main.send.performClick();},"alarm");
+            assertTrue(AlarmClock.ACTION_SET_ALARM.equals(alarm.getAction())&&alarm.getIntExtra(AlarmClock.EXTRA_HOUR,0)==19&&alarm.getIntExtra(AlarmClock.EXTRA_MINUTES,0)==30,"Wrong alarm time");
+            mark("Alarm opens Clock with correct hour and minute");
+
+            List<ResolveInfo> installed=c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);
+            ResolveInfo other=null;
+            for(ResolveInfo r:installed)if(!r.activityInfo.packageName.equals(c.getPackageName())&&!r.activityInfo.packageName.endsWith(".test")&&installed.stream().filter(x->x.activityInfo.packageName.equals(r.activityInfo.packageName)).count()==1){other=r;break;}
+            assertTrue(other!=null,"No installed launcher for app test");
+            final String packageName=other.activityInfo.packageName;
+            Intent open=capture(main,()->{main.input.setText("Open "+packageName);main.send.performClick();},"app open");
+            assertTrue(open.getComponent()!=null&&packageName.equals(open.getComponent().getPackageName()),"Wrong app component");
+            mark("Installed app command resolves and launches target component");
+
+            Intent speech=capture(main,main::voice,"voice");
+            assertTrue(RecognizerIntent.ACTION_RECOGNIZE_SPEECH.equals(speech.getAction()),"Voice provider intent wrong");
+            runOnMainSync(()->{ArrayList<String> words=new ArrayList<>();words.add("Open Camera");main.onActivityResult(40,Activity.RESULT_OK,new Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,words));});
+            AtomicReference<String> voiceText=new AtomicReference<>();
+            runOnMainSync(()->voiceText.set(main.input.getText().toString()));
+            assertTrue("Open Camera".equals(voiceText.get()),"Voice transcript not inserted");
+            mark("Voice intent and simulated transcript handoff");
+
+            Intent attach=capture(main,main::attach,"attach");
+            assertTrue(Intent.ACTION_OPEN_DOCUMENT.equals(attach.getAction()),"Document picker action incorrect");
+            mark("Attachment picker intent");
+            Intent camera=capture(main,main::camera,"camera");
+            assertTrue(android.provider.MediaStore.ACTION_IMAGE_CAPTURE.equals(camera.getAction()),"Camera intent wrong");
+            mark("Camera capture intent");
+            String office=OfficeText.extract(new ByteArrayInputStream(zipFixture("word/document.xml","<w:document xmlns:w=\"urn:test\"><w:body><w:p><w:r><w:t>VJ office fixture</w:t></w:r></w:p></w:body></w:document>")),"sample.docx");
+            assertTrue(office.contains("VJ office fixture"),"Word text extraction incorrect");
+            mark("DOCX extraction from test document");
+            String extracted=ResearchTool.parse("{\"query\":{\"pages\":[{\"index\":1,\"title\":\"Fixture article\",\"fullurl\":\"https://en.wikipedia.org/wiki/Fixture\",\"extract\":\"Source text\"}]}}");
+            assertTrue(extracted.contains("Source text")&&extracted.contains("https://en.wikipedia.org/wiki/Fixture"),"Research link missing");
+            mark("Research response parsing preserves source URLs (fixture)");
+            submit(main,"Remember that I like short answers");
+            clickButton("Save");
+            until(()->response(main).contains("Preference saved"),"Preference not saved");
+            submit(main,"Show my preferences");
+            assertTrue(response(main).contains("I like short answers"),"Memory not shown");
+            submit(main,"Forget my preferences");
+            assertTrue(response(main).contains("removed"),"Memory not deleted");
+            mark("Explicit preference save, recall and forget");
+            submit(main,"Open Zomato and search for restaurant Paradise and add Chicken Biryani to cart");
+            clickButton("Cancel");
+            mark("Cart task presents user review before opening Zomato");
+            Intent export=capture(main,main::exportReply,"export");
+            assertTrue(Intent.ACTION_CREATE_DOCUMENT.equals(export.getAction())&&"text/plain".equals(export.getType()),"Export intent incorrect");
+            mark("Text export chooser intent");
+
+            JSONArray old=ReminderStore.list(c);
+            submit(main,"Remind me in 2 minutes to test VJ");
+            clickButton("Schedule");
+            until(()->ReminderStore.list(c).length()==old.length()+1,"Reminder not scheduled");
+            JSONObject reminder=ReminderStore.list(c).getJSONObject(0);
+            assertTrue("test VJ".equals(reminder.getString("label"))&&reminder.getLong("when")>System.currentTimeMillis(),"Reminder values wrong");
+            int id=reminder.getInt("id");
+            PendingIntent existing=PendingIntent.getBroadcast(c,id,new Intent(c,ReminderReceiver.class).putExtra("id",id),PendingIntent.FLAG_NO_CREATE|PendingIntent.FLAG_IMMUTABLE);
+            assertTrue(existing!=null,"Alarm PendingIntent absent");
+            mark("Reminder UI confirmation persists reminder and creates alarm");
+
+            ReminderStore.remove(c,id);assertTrue(ReminderStore.list(c).length()==0,"Reminder cancellation failed");
+            mark("Reminder cancellation clears storage");
+            int notificationId=ReminderStore.add(c,"CI notification fixture",System.currentTimeMillis()+60_000);
+            runOnMainSync(()->new ReminderReceiver().onReceive(c,new Intent(c,ReminderReceiver.class).putExtra("id",notificationId)));
+            until(()->Arrays.stream(c.getSystemService(NotificationManager.class).getActiveNotifications()).anyMatch(n->n.getId()==notificationId),"Notification not delivered");
+            assertTrue(ReminderStore.list(c).length()==0,"Fired reminder still saved");
+            c.getSystemService(NotificationManager.class).cancel(notificationId);
+            mark("Reminder receiver posts a real Android notification and clears completed entry");
+
+            for(RemoteAi bad:List.of(new RemoteAi("http://example.com/v1","model",""),new RemoteAi("http://127.0.0.1:1234/v1","model","secret"),new RemoteAi("https://user:pass@example.com/v1","model",""))){
+                boolean rejected=false;try{bad.validate();}catch(IOException e){rejected=true;}assertTrue(rejected,"Insecure model connection accepted");
+            }
+            mark("Model endpoint rejects public HTTP, unencrypted keys and credentials in URLs");
+            try(MockServer mock=new MockServer()){
+                runOnMainSync(()->{main.remote=new RemoteAi("http://127.0.0.1:"+mock.port()+"/v1","ci-model","");main.checkModel(false);});
+                mock.respond("Fixture AI says hello");
+                submit(main,"Explain AI simply");
+                until(()->response(main).equals("Fixture AI says hello"),"Chat response not displayed");
+                JSONObject req=mock.request();
+                assertTrue("ci-model".equals(req.getString("model"))&&req.getJSONArray("messages").getJSONObject(0).getString("content").contains("Explain AI simply"),"Wrong model request");
+                mark("End-to-end chat HTTP request and rendered response (mock model)");
+
+                mock.respond("Fixture document answer");
+                runOnMainSync(()->{main.attachmentName="notes.txt";main.attachmentText="VJ_DOCUMENT_FIXTURE";});
+                submit(main,"Summarize notes");
+                until(()->response(main).equals("Fixture document answer"),"Document reply missing");
+                assertTrue(mock.request().getJSONArray("messages").getJSONObject(0).getString("content").contains("VJ_DOCUMENT_FIXTURE"),"Attached document lost");
+                mark("Text attachment reaches model and response renders (mock model)");
+
+                Bitmap image=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888);ByteArrayOutputStream data=new ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,85,data);image.recycle();
+                mock.respond("Fixture image answer");
+                runOnMainSync(()->{main.attachmentName="image.jpg";main.attachmentImage=Base64.encodeToString(data.toByteArray(),Base64.NO_WRAP);});
+                submit(main,"Describe this image");
+                until(()->response(main).equals("Fixture image answer"),"Image reply missing");
+                JSONArray content=mock.request().getJSONArray("messages").getJSONObject(0).getJSONArray("content");
+                assertTrue(content.getJSONObject(1).getJSONObject("image_url").getString("url").startsWith("data:image/jpeg;base64,"),"Image data not included");
+                mark("Multimodal image payload and model reply (mock model)");
+
+                mock.respond("ACTION: open Settings");
+                submit(main,"Could you launch settings?");
+                clickButton("Cancel");
+                until(()->response(main).equals("Action cancelled."),"Model action did not require confirmation");
+                mark("Model-proposed action prompts for user confirmation and can be cancelled");
+
+                mock.fail();
+                submit(main,"Please try another response");
+                until(()->response(main).contains("HTTP 503"),"Model failure not reported");
+                mark("Model HTTP failure results in recoverable error");
+            }
+            runOnMainSync(()->main.finish());idle();a=launch();idle();MainActivity reopened=a;
+            AtomicReference<Integer> count=new AtomicReference<>(0);runOnMainSync(()->count.set(reopened.history.length()));
+            assertTrue(count.get()>0,"Chat history lost after activity recreation");
+            mark("Chat history survives activity recreation");
+            result.putString("stream","\nVJ_TESTS_PASSED: "+passed.size()+" Android checks\n"+String.join("\n",passed)+"\n");
+            finish(Activity.RESULT_OK,result);
+        } catch(Throwable e){
+            result.putString("stream","\nVJ_TESTS_FAILED after "+passed.size()+" checks: "+e+"\n"+android.util.Log.getStackTraceString(e));
+            finish(Activity.RESULT_CANCELED,result);
+        }
+    }
+
+    static byte[] zipFixture(String path,String contents)throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(bytes)){
+            zip.putNextEntry(new java.util.zip.ZipEntry(path));zip.write(contents.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+        }return bytes.toByteArray();
+    }
+    /** A deliberately deterministic local HTTP fixture, never a real AI model. */
+    static class MockServer implements AutoCloseable {
+        final ServerSocket server;
+        final ExecutorService executor=Executors.newSingleThreadExecutor();
+        final BlockingQueue<String> responses=new LinkedBlockingQueue<>();
+        final BlockingQueue<JSONObject> requests=new LinkedBlockingQueue<>();
+        MockServer() throws IOException{
+            server=new ServerSocket(0,10,InetAddress.getByName("127.0.0.1"));
+            executor.execute(()->{while(!server.isClosed())try(Socket socket=server.accept()){
+                socket.setSoTimeout(10000);BufferedInputStream in=new BufferedInputStream(socket.getInputStream());
+                int length=0;String line;
+                while(!(line=readLine(in)).isEmpty())if(line.toLowerCase(Locale.ROOT).startsWith("content-length:"))length=Integer.parseInt(line.substring(15).trim());
+                byte[] body=new byte[length];int pos=0;while(pos<length){int n=in.read(body,pos,length-pos);if(n<0)throw new EOFException();pos+=n;}
+                requests.put(new JSONObject(new String(body,StandardCharsets.UTF_8)));
+                String answer=responses.poll(10,TimeUnit.SECONDS);boolean failure=answer==null||answer.equals("__FAIL__");
+                byte[] payload=(failure?"{}":new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",answer)))).toString()).getBytes(StandardCharsets.UTF_8);
+                OutputStream out=socket.getOutputStream();out.write(("HTTP/1.1 "+(failure?"503 Service Unavailable":"200 OK")+"\r\nContent-Type: application/json\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));out.write(payload);out.flush();
+            }catch(Exception e){if(!server.isClosed())android.util.Log.e("VJTest","Mock HTTP error",e);}});
+        }
+        static String readLine(InputStream in)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();int n;while((n=in.read())!=-1&&n!='\n'){if(n!='\r')b.write(n);}if(n==-1&&b.size()==0)throw new EOFException();return b.toString("UTF-8");}
+        int port(){return server.getLocalPort();}
+        void respond(String value){responses.add(value);}
+        void fail(){responses.add("__FAIL__");}
+        JSONObject request()throws Exception{JSONObject obj=requests.poll(10,TimeUnit.SECONDS);if(obj==null)throw new AssertionError("Mock server did not receive request");return obj;}
+        public void close()throws IOException{server.close();executor.shutdownNow();}
+    }
+}

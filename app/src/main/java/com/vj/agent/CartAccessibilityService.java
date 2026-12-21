@@ -1,0 +1,81 @@
+package com.vj.agent;
+
+import android.accessibilityservice.AccessibilityService;
+import android.graphics.Rect;
+import android.os.*;
+import android.content.*;
+import android.view.*;
+import android.view.accessibility.*;
+import android.widget.*;
+import java.util.*;
+
+/** Explicit, bounded, local-only cart session; no screen collection when idle. */
+public class CartAccessibilityService extends AccessibilityService {
+    static volatile CartAccessibilityService connected;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private CartWorkflow workflow;
+    private long started; private boolean sawTarget;
+    private LinearLayout overlay; private TextView progress;
+    private final Runnable tick=this::advance;
+    @Override protected void onServiceConnected(){connected=this;}
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) { /* Poll only during explicit sessions. */ }
+    @Override public void onInterrupt(){finish("Cart session interrupted");}
+    @Override public void onDestroy(){finish("Cart session stopped");if(connected==this)connected=null;super.onDestroy();}
+    boolean begin(CartWorkflow.Request r){
+        if(workflow!=null)finish("Previous session ended");
+        workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;
+        try{
+            overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setPadding(18,12,18,12);overlay.setBackgroundColor(0xff173246);
+            progress=new TextView(this);progress.setTextColor(0xffffffff);progress.setText("VJ • Finding restaurant");progress.setTextSize(13);overlay.addView(progress);
+            Button stop=new Button(this);stop.setText("STOP VJ");stop.setContentDescription("Stop VJ cart task");stop.setOnClickListener(v->finish("Stopped by you"));overlay.addView(stop);
+            WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,android.graphics.PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.END;
+            getSystemService(WindowManager.class).addView(overlay,p);
+        }catch(RuntimeException ex){finish("Could not show session controls");return false;}
+        handler.postDelayed(tick,1200);return true;
+    }
+    private void finish(String message){
+        boolean wasActive=workflow!=null;workflow=null;handler.removeCallbacks(tick);
+        if(overlay!=null){try{getSystemService(WindowManager.class).removeView(overlay);}catch(RuntimeException ignored){}overlay=null;progress=null;}
+        if(wasActive){getSharedPreferences("cart_result",0).edit().putString("message",message).apply();Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
+    }
+    private void advance(){
+        if(workflow==null)return;
+        if(SystemClock.elapsedRealtime()-started>90000){finish("Cart session timed out. Check Zomato manually.");return;}
+        AccessibilityNodeInfo root=getRootInActiveWindow();
+        if(root==null){handler.postDelayed(tick,800);return;}
+        String pkg=String.valueOf(root.getPackageName());
+        if(!CartWorkflow.TARGET.equals(pkg)){
+            root.recycle();
+            if(sawTarget){finish("You left Zomato. Agent stopped.");return;}
+            handler.postDelayed(tick,900);return;
+        }
+        sawTarget=true;List<AccessibilityNodeInfo> androidNodes=new ArrayList<>();List<CartWorkflow.Node> nodes=new ArrayList<>();
+        try{
+            collect(root,-1,androidNodes,nodes,0);
+            CartWorkflow.Step step=workflow.next(new CartWorkflow.Screen(pkg,nodes));
+            if(step.kind()==CartWorkflow.Kind.DONE||step.kind()==CartWorkflow.Kind.STOP){finish(step.value());return;}
+            if(progress!=null)progress.setText("VJ • "+switch(step.kind()){case TYPE->"Searching";case CLICK->step.value();case SCROLL->"Looking through menu";default->"Checking app";});
+            if(step.kind()!=CartWorkflow.Kind.WAIT){
+                AccessibilityNodeInfo n=androidNodes.get(step.node());
+                if(!n.refresh()||!CartWorkflow.TARGET.contentEquals(n.getPackageName())){finish("Screen changed. No further action taken.");return;}
+                boolean ok=false;
+                if(step.kind()==CartWorkflow.Kind.TYPE){Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,step.value());ok=n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}
+                else if(step.kind()==CartWorkflow.Kind.CLICK)ok=n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                else if(step.kind()==CartWorkflow.Kind.SCROLL)ok=n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                if(!ok){finish("The app did not accept the action. Please review it.");return;}
+            }
+            handler.postDelayed(tick,step.kind()==CartWorkflow.Kind.WAIT?1000:1500);
+        }catch(RuntimeException ex){finish("Screen could not be interpreted safely.");}
+        finally{for(AccessibilityNodeInfo n:androidNodes)try{n.recycle();}catch(Exception ignored){}}
+    }
+    private void collect(AccessibilityNodeInfo n,int parent,List<AccessibilityNodeInfo> androidNodes,List<CartWorkflow.Node> nodes,int depth){
+        if(n==null)return;
+        if(depth>25||androidNodes.size()>=600){n.recycle();return;}
+        if(!CartWorkflow.TARGET.contentEquals(n.getPackageName())||n.isPassword()){n.recycle();return;}
+        int id=androidNodes.size();androidNodes.add(n);
+        Rect bounds=new Rect();n.getBoundsInScreen(bounds);
+        nodes.add(new CartWorkflow.Node(id,parent,str(n.getText()),str(n.getContentDescription()),str(n.getHintText()),n.isClickable(),n.isEditable(),n.isScrollable(),n.isEnabled()&&n.isVisibleToUser(),bounds.top,bounds.bottom));
+        for(int i=0;i<n.getChildCount();i++)collect(n.getChild(i),id,androidNodes,nodes,depth+1);
+    }
+    private static String str(CharSequence c){return c==null?"":c.toString();}
+}
