@@ -294,7 +294,7 @@ public class AgentInstrumentation extends Instrumentation {
                 mark("Multimodal image payload and model reply (mock model)");
 
                 mock.respond("ACTION: open Settings");
-                submit(main,"Could you launch settings?");
+                submit(main,"I would like to go to my settings");
                 clickButton("Send once");
                 clickButton("Cancel");
                 until(()->response(main).equals("Action cancelled."),"Model action did not require confirmation");

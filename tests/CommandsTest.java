@@ -25,6 +25,7 @@ public class CommandsTest{
     verify("What time is it?","clock","",0);
     verify("Hello","help","",0);
     verify("Please set an alarm for 7 am.","alarm","",420);
-    System.out.println("18 command parsing checks passed.");
+    verify("Could you launch settings?","open","settings",0);
+    System.out.println("19 command parsing checks passed.");
   }
 }
