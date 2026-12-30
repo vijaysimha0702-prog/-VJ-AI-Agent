@@ -4,13 +4,22 @@ VJ Guide is a private Android assistant. The interaction design follows the [Sky
 
 ## Screenshots in Guide Local
 
-Beta 4 allows screenshots in chat and Screen Guide. Use the normal Android screenshot shortcut. **Menu → Block screenshots** protects these windows again. Select **Menu → Allow screenshots** to turn capture back on. VJ remembers the choice on your phone. It requests that Android hide the app preview in Recents with either setting.
+Beta 5 allows screenshots in chat and Screen Guide. Use the normal Android screenshot shortcut. **Menu → Block screenshots** protects these windows again. Select **Menu → Allow screenshots** to turn capture back on. VJ remembers the choice on your phone. It requests that Android hide the app preview in Recents with either setting.
 
 When screenshots are enabled, a device recording or screen share can also show VJ, including your conversation, notes or a shared screen preview. Android saves screenshots outside VJ. They may sync through your photo app. Deleting VJ data does not remove screenshots. VJ does not take or upload screenshots automatically. This setting only affects VJ's own windows.
 
+## What changed in beta 5
+
+- Tap **Voice → Turn on**. For 15 minutes you can pull down notifications and tap **Speak to VJ** for another command from any app. Each tap brings VJ to the foreground. The mic is off between commands. Swipe the notification away or use **Voice → Turn off**. The shortcut does not control the other app.
+- Say **Open Wi-Fi settings** to open a panel. Say **Open YouTube and search for Java** or **Open Maps and search for Hyderabad** and confirm the search. Use **Ask VJ** before a question for local AI. Existing drafts and attachments always need review.
+- A reviewed plan accepts **Run step**, **Done**, **Pause**, **Resume**, **Retry** and **Stop**. Done records your confirmation of the result.
+- In **Screen**, say **Find Battery**. Tap Start and share one app if you have not started a session. During a session, say **Find Storage** to search the preview. **Labels** lists text detected locally. No mic or screen text goes in automatic logs. These controls do not tap other apps.
+- Say **Zomato search for Paradise**. Review the name and choose **Search**. VJ asks the installed Zomato app for an Android search action. If unavailable, an explicit choice lets you copy the query to the system clipboard and open Zomato. Paste it yourself. Other clipboard users may have access. Review the dish, then tap Add yourself. No order or payment is placed.
+- New log entries identify the app version and distinguish missing text from an unreadable frame, duplicate matches and a unique match. Historical entries lack a per-event version.
+
 ## Using the app
 
-1. Open **VJ Guide Local**. Type in the blue bar or tap the microphone. Review the draft and press the up arrow. VJ never runs partial dictation.
+1. Open **VJ Guide Local**. Type in the blue bar or tap the microphone. Recognized navigation can open an app immediately. For other dictation, review the draft and press the up arrow. VJ never runs partial dictation.
 2. Try **What time is it then open Camera**. Review both commands and tap **Start plan**. Tap **Run step** and check the result before pressing **Done**. The square button stops VJ. It cannot reverse a previous action in another app.
 3. For a screen hint, type **Point to Battery** or select **Screen**. Choose **Start** and grant Android permission to share one app. Use a non-sensitive screen such as Settings. Return via the notification to see the last sampled frame. The preview is a snapshot. The underlying screen may have changed.
 4. **Float** opens a small movable status window on supported phones. Android controls its size and position. Use the notification if floating mode is unavailable. The status shows a region only. The private screen image stays in the full preview.

@@ -161,8 +161,8 @@ jobs:
       - name: Check out the previous Guide Local release for an upgrade test
         uses: actions/checkout@v4
         with:
-          ref: dd3b25a04392592110d8c4c87c6c2aec858c7db1
-          path: .baseline-beta3
+          ref: 7f7a4fa1e757513e0fc7be95edee8d31c84871bc
+          path: .baseline-beta4
           persist-credentials: false
       - name: Detect newest supported Google APIs image and compile the production layout
         id: setup
@@ -173,7 +173,7 @@ jobs:
           else
             echo 'api=36' >> "$GITHUB_OUTPUT"
           fi
-          gradle --no-daemon -p .baseline-beta3 -PlocalTest :app:assembleGuidePersonal
+          gradle --no-daemon -p .baseline-beta4 -PlocalTest :app:assembleGuidePersonal
           gradle --no-daemon -PlocalTest :app:assembleGuideDebug :app:assembleGuidePersonal
           test -c /dev/kvm
           sudo chown "$USER" /dev/kvm

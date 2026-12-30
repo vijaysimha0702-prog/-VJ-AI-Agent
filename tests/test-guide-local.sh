@@ -28,17 +28,17 @@ if grep -Eq 'application-debuggable|android.permission.INTERNET|android.permissi
 "$sdk/zipalign" -c -P 16 4 "$candidate"
 "$sdk/apksigner" verify --verbose "$candidate"
 if [[ "${1:-}" == upgrade ]]; then
-    baseline=".baseline-beta3/$candidate"
+    baseline=".baseline-beta4/$candidate"
     "$sdk/apksigner" verify "$baseline"
     adb install "$baseline"
     adb shell dumpsys package "$local_package" > "$tmp/before"
-    grep -E "versionCode=10 " "$tmp/before"
+    grep -E "versionCode=11 " "$tmp/before"
     adb shell pm grant "$local_package" android.permission.POST_NOTIFICATIONS
     adb install -r "$candidate"
     adb shell dumpsys package "$local_package" > "$tmp/after"
-    grep -E "versionCode=(1[1-9]|[2-9][0-9]|[1-9][0-9]{2,}) " "$tmp/after"
+    grep -E "versionCode=12 " "$tmp/after"
     grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' "$tmp/after"
-    echo 'PASS: Upgraded VJ Guide Local from beta 3 and kept its notification permission'
+    echo 'PASS: Upgraded VJ Guide Local from beta 4 and kept its notification permission'
 else
     adb install "$candidate"
 fi

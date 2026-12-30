@@ -26,6 +26,19 @@ public class CommandsTest{
     verify("Hello","help","",0);
     verify("Please set an alarm for 7 am.","alarm","",420);
     verify("Could you launch settings?","open","settings",0);
-    System.out.println("19 command parsing checks passed.");
+    verify("Open Wi Fi settings.","settings","wifi",0);
+    verify("Open Wi‑Fi","settings","wifi",0);
+    verify("go to Bluetooth","settings","bluetooth",0);
+    verify("Please open the Whats App application","open","Whats App",0);
+    verify("Open You Tube and search for Java streams","youtube","Java streams",0);
+    verify("Open Google Maps then search for Banjara Hills.","map","Banjara Hills",0);
+    verify("Open Chrome and search for phone cases","search","phone cases",0);
+    if(!Commands.appKey("Whats App").equals(Commands.appKey("WhatsApp")))throw new AssertionError("spaces");
+    if(!"Mobile data".equals(Commands.spokenLabel("Where is Mobile data?")))throw new AssertionError("where");
+    if(!"Wi-Fi".equals(Commands.spokenLabel("Tap on Wi-Fi.")))throw new AssertionError("tap");
+    if(!"Paradise".equals(CartWorkflow.restaurantOnly("Open Zomato and search for restaurant Paradise.")))throw new AssertionError("restaurant search");
+    if(!CartWorkflow.restaurantOnly("Zomato search Paradise and add rice to cart").isEmpty())throw new AssertionError("compound order");
+    if(!Commands.voiceRoute("Point to battery")||!Commands.voiceRoute("Remind me in 5 minutes to walk")||Commands.voiceRoute("Send an email"))throw new AssertionError("voice safety");
+    System.out.println("32 command parsing and routing checks passed.");
   }
 }

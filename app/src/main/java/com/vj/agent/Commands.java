@@ -7,20 +7,71 @@ final class Commands {
         return s.matches("(?i)(?:start |enable |open |show )?(?:voice (?:access|control|navigation)|hands[ -]?free navigation)[.?!]*")||
             s.matches("(?i)(?:tap .+|scroll (?:up|down|left|right)|go back|show numbers|swipe (?:up|down|left|right))[.?!]*");
     }
+    static String clean(String input){
+        return input.trim().replaceAll("\\s+"," ")
+                .replaceFirst("(?i)^(?:(?:hey |hi )?v\\.? ?j\\.?[, ]+)?(?:(?:can|could|would) you )?(?:please )?","").trim();
+    }
+    static String searchLabel(String input){
+        String s=clean(input).replaceFirst("[?!.,]+$","").trim();
+        Matcher m=Pattern.compile("(?i)^(?:show me where(?: is)?|point (?:me )?to|find on (?:the )?screen|locate|where(?: is|'s))\\s+(.+)$").matcher(s);
+        return m.matches()?m.group(1).trim():null;
+    }
+    static String spokenLabel(String input){
+        String target=searchLabel(input);
+        return (target!=null?target:clean(input).replaceFirst("(?i)^(?:find|look for|tap(?: on)?|click(?: on)?|highlight|show me)\\s+",""))
+            .replaceFirst("[?.!,]+$","").trim();
+    }
+    static String appKey(String s){
+        return java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
+            .replaceAll("[\\s._\\p{Pd}’']+","");
+    }
+    static String appName(String s){
+        return s.replaceFirst("[?!.]+$","").replaceFirst("(?i)^(?:the )?app\\s+","")
+            .replaceFirst("(?i)\\s+(?:app|application)(?: please)?$","").replaceFirst("(?i)^the ","").trim();
+    }
+    static String planVoice(String input){
+        String s=clean(input).toLowerCase(Locale.ROOT).replaceFirst("[.!?]+$","");
+        return switch(s){
+            case "run step","run this step","start step" -> "run";
+            case "done","step done","mark done" -> "done";
+            case "pause","pause plan" -> "pause";
+            case "resume","resume plan" -> "resume";
+            case "retry","retry step" -> "retry";
+            case "stop","stop plan","stop task" -> "stop";
+            default -> "";
+        };
+    }
+    // Resolve a search with an explicit destination before the generic Open command.
+    static Tool directSearch(String input){
+        String s=clean(input).replaceFirst("[.!?]+$","");
+        Matcher m=Pattern.compile("(?i)^(?:open|launch|go to) (you ?tube|(?:google )?maps|google|chrome)(?: app)?(?:,? (?:and then|then|and))?[, ]+(?:search(?: for)?|find|look up|navigate to) (.+)$").matcher(s);
+        if(!m.matches()){
+            m=Pattern.compile("(?i)^(?:search|find)(?: on| in)? (you ?tube|(?:google )?maps|google|chrome)(?: for)? (.+)$").matcher(s);
+            if(!m.matches())return null;
+        }
+        String q=m.group(2).trim();
+        if(q.isEmpty()||Plan.multiple(q))return null;
+        return switch(appKey(m.group(1))){
+            case "youtube" -> new Tool("youtube",q,0);
+            case "maps","googlemaps" -> new Tool("map",q,0);
+            default -> new Tool("search",q,0);
+        };
+    }
     static boolean voiceRoute(String text){
         if(text==null||text.isBlank()||text.length()>400)return false;
-        if(voiceHelp(text)||CartWorkflow.isCart(text))return true;
+        if(voiceHelp(clean(text))||CartWorkflow.isCart(text)||searchLabel(text)!=null||directSearch(text)!=null)return true;
         if(Plan.multiple(text))return Plan.parse(text)!=null;
         Tool t=parse(text,ZonedDateTime.now());
         return t!=null&&switch(t.type()){
-            case "settings","clock","list" -> true;
+            case "settings","clock","list","youtube","map","reminder","pick" -> true;
             case "open" -> !t.arg().matches("(?i).*\\b(and|pay|checkout|purchase|buy|order|send|delete|call)\\b.*");
             default -> false;
         };
     }
     record Tool(String type,String arg,long time) {}
     static Tool parse(String input, ZonedDateTime now){
-        String s=input.trim().replaceAll("\\s+"," ").replaceFirst("(?i)^(?:(?:hey |hi )?vj[, ]+)?(?:(?:can|could|would) you )?(?:please )?","").trim();
+        String s=clean(input);
+        Tool directed=directSearch(s);if(directed!=null)return directed;
         Matcher m;
         if(s.matches("(?i)(?:hi|hello|hey|help|what can you do)[?!.]*"))return new Tool("help","",0);
         if(s.matches("(?i)(?:what(?:'s| is) (?:the )?(?:current )?(?:time|date)|what time is it|today's date|time|date)[?!.]*"))
@@ -39,11 +90,14 @@ final class Commands {
         if(m.matches())return new Tool("message",m.group(1).trim(),0);
         m=Pattern.compile("(?i)^(?:create |add |draft )(?:a )?calendar event(?: for)?\\s+(.+)$").matcher(s);
         if(m.matches())return new Tool("calendar",m.group(1).trim(),0);
-        m=Pattern.compile("(?i)^(?:show |open )?(wi-?fi|bluetooth|display|notification|sound|battery|app) settings[.!?]?$").matcher(s);
+        s=s.replaceFirst("(?i)^((?:(?:go to|show|open) )?)wi[\\s\\p{Pd}]*fi(?= settings|[?!.]*$)","$1wifi");
+        m=Pattern.compile("(?i)^(?:go to |open |show )(wifi|bluetooth)[.!?]*$").matcher(s);
+        if(m.matches())return new Tool("settings",m.group(1).toLowerCase(Locale.ROOT),0);
+        m=Pattern.compile("(?i)^(?:go to |show |open )?(wifi|bluetooth|display|notification|sound|battery|app) settings[.!?]?$").matcher(s);
         if(m.matches())return new Tool("settings",m.group(1).toLowerCase(Locale.ROOT).replace("-",""),0);
         m=Pattern.compile("(?i)^(?:open|launch)\\s+(.+)$").matcher(s);
         if(m.matches()){
-            String name=m.group(1).replaceFirst("[?!.]+$","").trim();
+            String name=appName(m.group(1));
             return name.isEmpty()?new Tool("error","Enter the name of an app.",0):new Tool("open",name,0);
         }
         m=Pattern.compile("(?i)^(?:search(?: for)?|google|look up)\\s+(.+)$").matcher(s);if(m.matches())return new Tool("search",m.group(1).trim(),0);

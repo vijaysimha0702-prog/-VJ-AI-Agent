@@ -77,6 +77,32 @@ public class MainActivity extends Activity {
         diagnostic("READY",BuildConfig.OFFLINE_ONLY?"offline":"online_capable");
         if(speak)initLocalTts();
         checkModel(false);
+        if(BuildConfig.GUIDE&&b==null)receiveShortcut(getIntent());
+    }
+    String shortcutCommand;
+    long shortcutUntil;
+    private void receiveShortcut(Intent intent){
+        String command=VoiceShortcut.take(intent);
+        if(command==null)return;
+        shortcutCommand=command;shortcutUntil=SystemClock.elapsedRealtime()+5000;
+        input.post(this::runShortcut);
+    }
+    @Override protected void onNewIntent(Intent i){
+        super.onNewIntent(i);if(BuildConfig.GUIDE)receiveShortcut(i);
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);if(focused&&shortcutCommand!=null)runShortcut();
+    }
+    void runShortcut(){
+        if(shortcutCommand==null||!hasWindowFocus()||isFinishing()||destroyed)return;
+        String command=shortcutCommand;shortcutCommand=null;
+        if(SystemClock.elapsedRealtime()>shortcutUntil||getSystemService(KeyguardManager.class).isDeviceLocked())return;
+        if(bar!=null&&bar.compact)bar.collapse(false);
+        beginDiagnostic("voice_shortcut");
+        if(busy||localRecognizer!=null){diagnostic("BLOCKED","busy");return;}
+        if(command.isEmpty()){diagnostic("TAPPED","notification");voice();return;}
+        diagnostic("TAPPED","guide_mic");
+        routeSpeech(command,input.getText().toString());
     }
     String privateRead(String key,String fallback){return PrivateStore.migrate(this,getPreferences(0),key,"activity."+key,fallback);}
     boolean privateWrite(String key,String value){boolean ok=PrivateStore.put(this,"activity."+key,value);if(!ok){diagnostic("ERROR","encrypted_write_failed");Toast.makeText(this,"Private storage unavailable; not saved",Toast.LENGTH_LONG).show();}return ok;}
@@ -104,7 +130,7 @@ public class MainActivity extends Activity {
                 if(tts!=null){tts.stop();tts.shutdown();tts=null;}localTtsReady=false;
                 ReminderStore.clear(this);getPreferences(0).edit().clear().commit();
                 getSharedPreferences("cart_result",0).edit().clear().commit();
-                setupRequest=null;speechLocale="en-IN";lastDraft="";if(BuildConfig.GUIDE)applyAnswerTheme("paper");plan=null;renderPlan();if(BuildConfig.GUIDE)stopService(new Intent().setClassName(this,"com.vj.agent.ScreenGuide"));DiagnosticLog.setEnabled(this,false);pendingReport=null;diagnosticRun="";boolean ok=PrivateStore.clear(this);ScreenPrivacy.refresh(this);history=new JSONArray();lastReply="";lastImage=null;clearAttachment();speak=false;remote=new RemoteAi("","","");imageModel="";audioModel="";input.setText("");messages.removeAllViews();if(BuildConfig.GUIDE)welcomeGuide();checkModel(false);
+                shortcutCommand=null;VoiceShortcut.cancel(this);setupRequest=null;speechLocale="en-IN";lastDraft="";if(BuildConfig.GUIDE)applyAnswerTheme("paper");plan=null;renderPlan();if(BuildConfig.GUIDE)stopService(new Intent().setClassName(this,"com.vj.agent.ScreenGuide"));DiagnosticLog.setEnabled(this,false);pendingReport=null;diagnosticRun="";boolean ok=PrivateStore.clear(this);ScreenPrivacy.refresh(this);history=new JSONArray();lastReply="";lastImage=null;clearAttachment();speak=false;remote=new RemoteAi("","","");imageModel="";audioModel="";input.setText("");messages.removeAllViews();if(BuildConfig.GUIDE)welcomeGuide();checkModel(false);
                 Toast.makeText(this,ok?"Local VJ data deleted":"Could not verify all storage was cleared. Use Android Settings > Apps > VJ > Clear data.",Toast.LENGTH_LONG).show();
             }).show();
     }
@@ -220,8 +246,8 @@ public class MainActivity extends Activity {
             case "blue background","blue text","change background to blue" -> {answerTheme("sky");return true;}
             case "yellow text","change text to yellow" -> {answerTheme("yellow");return true;}
         }
-        Matcher m=Pattern.compile("(?i)^(?:show me where|point to|find on screen|where is)\\s+(.{1,120})[?]?$").matcher(raw);
-        if(m.matches()){input.setText("");screenGuide(m.group(1).replaceFirst("[?]$",""));return true;}
+        String target=Commands.searchLabel(raw);
+        if(target!=null&&target.length()<=120){input.setText("");screenGuide(target);return true;}
         return false;
     }
     void stopAll(){
@@ -331,6 +357,7 @@ public class MainActivity extends Activity {
         attachmentLabel=tv("",13,ink);attachmentLabel.setMaxLines(2);attachmentLabel.setOnClickListener(v->clearAttachment());root.addView(attachmentLabel);
         LinearLayout nav=new LinearLayout(this);nav.setBackground(shape(0xdfffffff,28,0));
         nav.addView(navItem("＋",this::attachments));nav.addView(navItem("Screen",this::screenGuide));
+        nav.addView(navItem("Voice",()->{beginDiagnostic("voice_shortcut");VoiceShortcut.show(this);}));
         nav.addView(navItem("Logs",this::diagnosticsMenu));nav.addView(navItem("Menu",this::guideMenu));root.addView(nav);
         if(history.length()>0)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
     }
@@ -347,6 +374,7 @@ public class MainActivity extends Activity {
         guideExample("Find a control on screen","Point to Settings");
         guideExample("Run a two-step task","What time is it then open Camera");
         guideExample("Set a reminder","Remind me in 10 minutes to fill my timesheet");
+        guideExample("Search within YouTube","Open YouTube and search for Java");
         guideExample("Voice navigation","Voice navigation");
         guideExample("Zomato · guided search","Zomato cart");
         guideExample("Open Wi-Fi settings","Open Wi-Fi settings");
@@ -440,7 +468,7 @@ public class MainActivity extends Activity {
         }}).show();
     }
     void voice(){
-        if(localRecognizer!=null){diagnostic("MUTED","user");stopPrivateVoice();return;}
+        if(localRecognizer!=null){diagnostic("MUTED","user");input.setText(lastVoiceDraft);stopPrivateVoice();return;}
         if(busy){diagnostic("BLOCKED","busy");return;}beginDiagnostic("voice");
         if(!BuildConfig.GUIDE&&!BuildConfig.CART_ENABLED){diagnostic("BLOCKED","starter_no_microphone");append("The private starter does not have microphone permission. Type your request.",false);return;}
         if(Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
@@ -462,6 +490,7 @@ public class MainActivity extends Activity {
         if((!BuildConfig.GUIDE&&!BuildConfig.CART_ENABLED)||Build.VERSION.SDK_INT<31)return;
         try{
             if(localRecognizer!=null)localRecognizer.destroy();
+            if(tts!=null)tts.stop();
             lastVoiceDraft=input.getText().toString();final int session=++voiceSession;
             localRecognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);if(bar!=null)bar.microphone(true);else mic.setText("Mute");mic.setContentDescription("Mute microphone");
             localRecognizer.setRecognitionListener(new RecognitionListener(){
@@ -503,12 +532,65 @@ public class MainActivity extends Activity {
         if(heard.isEmpty()||!hasWindowFocus()){
             input.setText(draft);diagnostic("REJECTED",heard.isEmpty()?"empty_voice":"lost_focus");return;
         }
+        diagnostic("RESULT","speech_received");
+        routeSpeech(heard,draft);
+    }
+    void routeSpeech(String heard,String draft){
         String text=draft.isBlank()?heard:draft+" "+heard;
         input.setText(text);input.setSelection(input.length());
-        if(!draft.isBlank()||!attachmentName.isEmpty()||busy||plan!=null||!Commands.voiceRoute(heard)){
-            diagnostic("DRAFT","voice_review");Toast.makeText(this,"Review your message and tap Send",Toast.LENGTH_SHORT).show();return;
+        if(!draft.isBlank()||!attachmentName.isEmpty()||busy){
+            diagnostic("DRAFT",!draft.isBlank()?"existing_draft":busy?"busy":"attachment");
+            Toast.makeText(this,"Review your message and tap Send",Toast.LENGTH_SHORT).show();return;
         }
-        diagnostic("ROUTED","voice_command");submitInput();
+        if(plan!=null){
+            String cmd=Commands.planVoice(heard);
+            boolean used=true;
+            switch(cmd){
+                case "stop" -> stopPlan();
+                case "pause" -> {plan.paused=true;renderPlan();}
+                case "resume" -> {plan.paused=false;renderPlan();}
+                case "run" -> {if(!plan.paused&&!plan.waiting)runStep();else used=false;}
+                case "done" -> {
+                    if(!plan.paused&&plan.waiting){
+                        if(plan.confirm()){plan=null;append("You confirmed all steps.",false);}
+                        renderPlan();
+                    }else used=false;
+                }
+                case "retry" -> {if(!plan.paused&&plan.waiting){plan.waiting=false;renderPlan();}else used=false;}
+                default -> used=false;
+            }
+            if(used){input.setText("");diagnostic("PLAN_VOICE",cmd);}
+            else{
+                input.setText("");
+                diagnostic("BLOCKED","plan_active");
+                Toast.makeText(this,plan.paused?"Say Resume or Stop":plan.waiting?"Check the result, then say Done, Retry or Stop":"Say Run step, Pause or Stop",Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if(!Commands.voiceRoute(heard)){
+            if(BuildConfig.GUIDE&&heard.matches("(?i)^ask (?:v\\.? ?j\\.?|offline)[:, ]+.+")){
+                String question=heard.replaceFirst("(?i)^ask (?:v\\.? ?j\\.?|offline)[:, ]+","").trim();
+                if(!question.isBlank()){
+                    diagnostic("ROUTED","local_question");
+                    if(modelStatus!=AiEngine.AVAILABLE){append("Check the on-device AI model. Your question is still in the editor.",false);return;}
+                    input.setText("");append(question,true);
+                    generate(question,"","",true,new RemoteAi("","",""));return;
+                }
+            }
+            diagnostic("DRAFT","voice_review");Toast.makeText(this,"Tap Send for chat or say “Ask VJ” before a question.",Toast.LENGTH_LONG).show();return;
+        }
+        Commands.Tool t=Commands.parse(heard,ZonedDateTime.now());
+        if(!CartWorkflow.isCart(heard)&&t!=null&&List.of("youtube","map","search").contains(t.type())){
+            String app=switch(t.type()){case "youtube" -> "YouTube";case "map" -> "a map app";default -> "your browser";};
+            diagnostic("REVIEW","external_search");
+            ScreenPrivacy.dialog(this).setTitle("Search with "+app+"?")
+                .setMessage("The other app will receive this search.\n\n"+t.arg())
+                .setNegativeButton("Cancel",(d,w)->{input.setText("");diagnostic("CANCELLED","search");})
+                .setPositiveButton("Search",(d,w)->{if(input.getText().toString().equals(heard))submitInput();}).show();
+            return;
+        }
+        diagnostic("ROUTED",CartWorkflow.isCart(heard)?"cart_review":Commands.searchLabel(heard)!=null?"screen_label":"voice_command");
+        submitInput();
     }
     void voiceNavigation(){
         beginDiagnostic("voice_navigation");
@@ -628,11 +710,19 @@ public class MainActivity extends Activity {
     void submitInput(){
         if(busy){diagnostic("BLOCKED","busy");return;}String s=input.getText().toString().trim();if(s.isEmpty()){beginDiagnostic("composer");diagnostic("REJECTED","empty");return;}if(s.length()>4000){beginDiagnostic("composer");diagnostic("REJECTED","length_limit");Toast.makeText(this,"Please shorten your message",0).show();return;}
         if(localRecognizer!=null)closeMic();
-        if(attachmentName.isEmpty()&&Commands.voiceHelp(s)){input.setText("");voiceNavigation();return;}
+        if(attachmentName.isEmpty()&&Commands.voiceHelp(Commands.clean(s))){input.setText("");voiceNavigation();return;}
         if(attachmentName.isEmpty()&&CartWorkflow.isCart(s)){
-            beginDiagnostic("cart");input.setText("");cartDialog(CartWorkflow.parse(s));return;
+            if(plan!=null){Toast.makeText(this,"Finish or stop the active plan first.",0).show();return;}
+            beginDiagnostic("cart");input.setText("");
+            if(BuildConfig.GUIDE)shoppingGuide(CartWorkflow.parse(s),CartWorkflow.restaurantOnly(s));
+            else cartDialog(CartWorkflow.parse(s));return;
         }
         if(guideCommand(s))return;
+        if(attachmentName.isEmpty()&&Commands.directSearch(s)!=null){
+            Commands.Tool action=Commands.directSearch(s);
+            beginDiagnostic(action.type());diagnostic("CLASSIFIED","direct_search");
+            input.setText("");append(s,true);handle(action);return;
+        }
         if(attachmentName.isEmpty()&&Plan.multiple(s)&&CartWorkflow.parse(s)==null){
             Plan candidate=Plan.parse(s);
             if(candidate!=null){
@@ -762,9 +852,10 @@ public class MainActivity extends Activity {
         String message=PrivateStore.migrate(this,getSharedPreferences("cart_result",0),"message","cart_result","");
         if(!message.isEmpty()&&messages!=null){PrivateStore.remove(this,"cart_result");append(message,false);}
     }
-    void shoppingGuide(CartWorkflow.Request suggested){
+    void shoppingGuide(CartWorkflow.Request suggested){shoppingGuide(suggested,"");}
+    void shoppingGuide(CartWorkflow.Request suggested,String restaurantOnly){
         LinearLayout panel=column();panel.setPadding(d(18),d(8),d(18),d(8));
-        panel.addView(tv("VJ can find the restaurant and dish in a shared Zomato screen. You choose the branch and tap Add. No checkout or payment.",14,TEXT));
+        panel.addView(tv("Enter the restaurant or dish. Search checks whether Zomato accepts a direct search. Guide me can locate labels on a screen you share. You choose the branch and tap Add.",14,TEXT));
         EditText restaurant=new EditText(this),item=new EditText(this);
         restaurant.setHint("Restaurant name");item.setHint("Dish name");
         for(EditText field:new EditText[]{restaurant,item}){
@@ -772,17 +863,51 @@ public class MainActivity extends Activity {
             panel.addView(field);
         }
         if(suggested!=null){restaurant.setText(suggested.restaurant());item.setText(suggested.item());}
+        else if(!restaurantOnly.isBlank())restaurant.setText(restaurantOnly);
+        diagnostic("REVIEW",suggested!=null?"guided_dish":restaurantOnly.isBlank()?"guided_manual":"guided_restaurant");
         ScreenPrivacy.dialog(this).setTitle("Zomato guide").setView(panel)
             .setNegativeButton("Cancel",(d,w)->diagnostic("CANCELLED","shopping_guide"))
-            .setNeutralButton("Open Zomato",(d,w)->openApp(CartWorkflow.TARGET))
+            .setNeutralButton("Search",(d,w)->{
+                String q=restaurant.getText().toString().trim();
+                if(q.isEmpty())q=item.getText().toString().trim();
+                if(q.isEmpty())openApp(CartWorkflow.TARGET);else searchZomato(q);
+            })
             .setPositiveButton("Guide me",(d,w)->{
                 try{
-                    CartWorkflow.Request r=new CartWorkflow.Request(restaurant.getText().toString(),item.getText().toString());
+                    String brand=restaurant.getText().toString().trim(),dish=item.getText().toString().trim();
+                    if(brand.isEmpty()!=dish.isEmpty()){screenGuide(brand.isEmpty()?dish:brand);return;}
+                    CartWorkflow.Request r=new CartWorkflow.Request(brand,dish);
                     diagnostic("HANDOFF","guide_labels");
                     startActivity(new Intent().setClassName(this,"com.vj.agent.GuideActivity")
                         .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("shop",new String[]{r.restaurant(),r.item()}));
                 }catch(IllegalArgumentException e){append("Enter both a restaurant and dish name.",false);}
             }).show();
+    }
+    void searchZomato(String q){
+        PackageManager pm=getPackageManager();
+        Intent search=new Intent(Intent.ACTION_SEARCH).setPackage(CartWorkflow.TARGET).putExtra(SearchManager.QUERY,q);
+        ResolveInfo receiver=pm.resolveActivity(search,PackageManager.MATCH_DEFAULT_ONLY);
+        if(receiver!=null&&receiver.activityInfo!=null&&receiver.activityInfo.exported&&
+            CartWorkflow.TARGET.equals(receiver.activityInfo.packageName)&&receiver.activityInfo.permission==null){
+            try{
+                startActivity(search);diagnostic("HANDOFF","zomato_search_requested");
+                append("Search handed to Zomato. Check the restaurant and select Add yourself.",false);return;
+            }catch(ActivityNotFoundException|SecurityException ex){diagnosticError(ex);}
+        }
+        if(pm.getLaunchIntentForPackage(CartWorkflow.TARGET)==null){openApp(CartWorkflow.TARGET);return;}
+        diagnostic("UNAVAILABLE","zomato_search_intent");
+        ScreenPrivacy.dialog(this).setTitle("Paste in Zomato search")
+            .setMessage("This version of Zomato has no available Android search shortcut. You can copy the name below to the Android clipboard and paste it into Zomato. You choose the branch and tap Add.\n\n"+q)
+            .setPositiveButton("Copy and open",(d,w)->{
+                ClipData clip=ClipData.newPlainText("Search",q);
+                PersistableBundle extras=new PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                clip.getDescription().setExtras(extras);
+                getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+                diagnostic("COPIED","user_approved_search");
+                openApp(CartWorkflow.TARGET);
+            }).setNeutralButton("Just open",(d,w)->openApp(CartWorkflow.TARGET))
+            .setNegativeButton("Cancel",null).show();
     }
     void cartDialog(CartWorkflow.Request suggested){
         if(BuildConfig.GUIDE){shoppingGuide(suggested);return;}
@@ -856,19 +981,25 @@ public class MainActivity extends Activity {
     void launch(Intent i,String result){try{startActivity(i);diagnostic("HANDOFF","external_app_launched_not_completion");append(result,false);}catch(Exception e){diagnosticError(e);failedStep();append("No compatible installed app could handle this action.",false);}}
     void openApp(String q){
         String s=q.toLowerCase(Locale.ROOT).trim();PackageManager pm=getPackageManager();
-        if(s.equals("zomato")||s.equals(CartWorkflow.TARGET)){
+        String key=Commands.appKey(s);
+        if(key.isEmpty()){failedStep();append("Say the app name.",false);return;}
+        if(key.equals("zomato")||s.equals(CartWorkflow.TARGET)){
             Intent target=pm.getLaunchIntentForPackage(CartWorkflow.TARGET);
-            if(target!=null){launch(target,"Opened Zomato. To find a dish, ask VJ for a Zomato cart task.");return;}
+            if(target!=null){
+                diagnostic("RESOLVED","zomato_launcher");
+                launch(target,BuildConfig.GUIDE?"Handed off to Zomato. To search, ask “Zomato search for” and a restaurant name. You tap Add.":"Handed off to Zomato.");return;
+            }
             diagnostic("UNAVAILABLE","zomato_not_installed");failedStep();append("Zomato isn't installed.",false);return;
         }
         Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> all=pm.queryIntentActivities(i,0);ArrayList<ResolveInfo> exact=new ArrayList<>(), partial=new ArrayList<>();for(ResolveInfo r:all){
             if(r.activityInfo.packageName.equals(getPackageName()))continue;String label=r.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
-            if(label.equals(s)||r.activityInfo.packageName.equalsIgnoreCase(s))exact.add(r);else if(label.contains(s))partial.add(r);
+            if(label.equals(s)||r.activityInfo.packageName.equalsIgnoreCase(s)||Commands.appKey(label).equals(key))exact.add(r);
+            else if(label.contains(s)||Commands.appKey(label).contains(key))partial.add(r);
         }ArrayList<ResolveInfo> matches=exact.isEmpty()?partial:exact;
         if(matches.isEmpty()&&s.equals("camera")){camera();return;}
         if(matches.isEmpty()){diagnostic("UNAVAILABLE","app_not_found");failedStep();append("I couldn't find an installed app named "+q+". Try its launcher name.",false);return;}
-        diagnostic("RESOLVED",matches.size()==1?"single_app":"multiple_apps");if(matches.size()==1){openResolved(matches.get(0));return;}
+        diagnostic("RESOLVED",matches.size()==1?"single_app":"multiple_apps");if(matches.size()==1&&!exact.isEmpty()){openResolved(matches.get(0));return;}
         String[] labels=matches.stream().map(r->r.loadLabel(pm).toString()).toArray(String[]::new);
         ScreenPrivacy.dialog(this).setTitle("Choose an app").setItems(labels,(a,b)->openResolved(matches.get(b))).setOnCancelListener(d->cancelStep()).setNegativeButton("Cancel",(d,w)->cancelStep()).show();
     }
@@ -894,7 +1025,12 @@ public class MainActivity extends Activity {
             else schedule(label,when);
         }).show();
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);diagnostic(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED?"PERMISSION_GRANTED":"PERMISSION_DENIED",request==61?"microphone":"notifications");if(request==61){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startPrivateVoice();else append("Microphone permission denied. You can type your request.",false);return;}if(request==41&&pendingLabel!=null){String name=pendingLabel;long time=pendingTime;pendingLabel=null;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)schedule(name,time);else {failedStep();append("Reminder not scheduled because notifications were not allowed.",false);}}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);diagnostic(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED?"PERMISSION_GRANTED":"PERMISSION_DENIED",request==61?"microphone":"notifications");
+        if(request==VoiceShortcut.REQUEST&&BuildConfig.GUIDE){
+            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)VoiceShortcut.post(this);
+            else append("Shortcut off. You can still tap the mic in VJ.",false);return;
+        }
+        if(request==61){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startPrivateVoice();else append("Microphone permission denied. You can type your request.",false);return;}if(request==41&&pendingLabel!=null){String name=pendingLabel;long time=pendingTime;pendingLabel=null;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)schedule(name,time);else {failedStep();append("Reminder not scheduled because notifications were not allowed.",false);}}}
     void schedule(String label,long when){
         NotificationManager manager=getSystemService(NotificationManager.class);
         if(!manager.areNotificationsEnabled()||manager.getNotificationChannel(ReminderStore.CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){diagnostic("BLOCKED","notifications_disabled");failedStep();append("Notifications are disabled. Enable them in Android app settings before scheduling.",false);return;}
@@ -906,6 +1042,11 @@ public class MainActivity extends Activity {
         String[] labels=rows.stream().map(j->j.optString("label")+"\n"+showTime(j.optLong("when"))).toArray(String[]::new);
         ScreenPrivacy.dialog(this).setTitle("Scheduled reminders").setItems(labels,(x,y)->{JSONObject j=rows.get(y);ScreenPrivacy.dialog(this).setTitle("Cancel this reminder?").setMessage(j.optString("label")).setNegativeButton("Keep",null).setPositiveButton("Cancel reminder",(p,r)->{ReminderStore.remove(this,j.optInt("id"));DiagnosticLog.record(this,j.optString("run",diagnosticRun),"reminder","CANCELLED","removed_by_user",-1);append("Reminder cancelled: "+j.optString("label"),false);}).show();}).setPositiveButton("Done",null).setNeutralButton("New",(x,y)->chooseReminder("")).show();
     }
-    @Override protected void onStop(){super.onStop();if(localRecognizer!=null)stopPrivateVoice();}
+    @Override protected void onStop(){
+        super.onStop();
+        if(localRecognizer!=null){
+            diagnostic("STOPPED","lost_foreground");input.setText(lastVoiceDraft);stopPrivateVoice();
+        }
+    }
     @Override protected void onDestroy(){diagnostic("ACTIVITY_ENDED","lifecycle");destroyed=true;if(localRecognizer!=null)localRecognizer.destroy();if(tts!=null)tts.shutdown();worker.shutdownNow();super.onDestroy();}
 }

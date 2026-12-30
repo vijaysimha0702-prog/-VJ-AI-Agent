@@ -20,6 +20,7 @@ public class GuideActivity extends Activity {
     final String run=DiagnosticLog.id();
     CommandBar bar;
     TextView status,hint,primary,toggle,note,shop;
+    AlertDialog labelsDialog;
     Ink preview;
     GuideFrame shown;
     String[] targets;
@@ -73,7 +74,8 @@ public class GuideActivity extends Activity {
     final Runnable refresh=new Runnable(){public void run(){
         boolean active=ScreenGuide.active;
         long seconds=Math.max(0,(ScreenGuide.deadline-SystemClock.elapsedRealtime()+999)/1000);
-        status.setText(ScreenGuide.status+(active?"   ·   "+seconds+" s":""));
+        String feedback=active&&!ScreenGuide.paused&&ScreenGuide.current==null?"Switch to the shared app to read its labels":ScreenGuide.status;
+        status.setText(feedback+(active?"   ·   "+seconds+" s":""));
         primary.setText(active?"Find":"Start");
         toggle.setText(ScreenGuide.paused?"Resume":"Pause");toggle.setEnabled(active);
         hint.setVisibility(active?View.GONE:View.VISIBLE);
@@ -118,7 +120,7 @@ public class GuideActivity extends Activity {
         button(controls,"‹ Chat",this::finish);primary=button(controls,"Start",this::search);
         toggle=button(controls,"Pause",()->control("toggle",null));
         button(controls,"Speed",this::pace);button(controls,"Float",this::minimize);
-        hint=text(panel,"Enter a visible English label. Tap Start and share one app. Return here to see the last screen and draw on it. VJ pauses at one minute and stops at two. Avoid private screens.",15);
+        hint=text(panel,"Say “Find Battery” or type a label. Tap Start and share one app. Return here for Labels or use Float. VJ points to text. You tap the original app. Avoid private screens.",15);
         shop=text(panel,"",15);shop.setBackground(round(0xeaffffff));shop.setVisibility(View.GONE);
         shop.setOnClickListener(v->nextTarget());
         FrameLayout stagePanel=new FrameLayout(this);
@@ -129,6 +131,7 @@ public class GuideActivity extends Activity {
         FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);np.setMargins(dp(8),0,dp(8),dp(10));
         stagePanel.addView(note,np);panel.addView(stagePanel,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout tools=row(panel);
+        button(tools,"Labels",this::chooseLabel);
         button(tools,"Pointer",()->{if(valid()){preview.setImageBitmap(shown.annotated());event("SHOWN","pointer");}});
         button(tools,"Note",()->prompt(false));button(tools,"Ask",()->prompt(true));
         button(tools,"Clear",()->{if(valid()){preview.setImageBitmap(shown.image);preview.clear();cancelAnswer();note.setVisibility(View.GONE);note.setText("");event("CLEARED","marks");}});
@@ -175,14 +178,16 @@ public class GuideActivity extends Activity {
     }
     void stop(){
         pending=null;mute();clearPreview();bar.field.setText("");targets=null;shop.setText("");shop.setVisibility(View.GONE);
-        stopService(new Intent(this,ScreenGuide.class));event("STOPPED","user");
+        if(ScreenGuide.active)control("stop",null);
+        else stopService(new Intent(this,ScreenGuide.class));
+        event("STOPPED","user");
     }
     boolean valid(){
         if(shown!=null&&shown==ScreenGuide.current&&ScreenGuide.active&&!ScreenGuide.paused)return true;
         toast("Share a screen and return here first");return false;
     }
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
-    void clearPreview(){cancelAnswer();preview.clear();preview.setImageDrawable(null);shown=null;note.setText("");note.setVisibility(View.GONE);}
+    void clearPreview(){if(labelsDialog!=null){labelsDialog.dismiss();labelsDialog=null;}cancelAnswer();preview.clear();preview.setImageDrawable(null);shown=null;note.setText("");note.setVisibility(View.GONE);}
     void cancelAnswer(){request++;if(answer!=null){answer.cancel(true);answer=null;}}
     void card(String value){
         String style=PrivateStore.get(this,"activity.colors","paper");
@@ -190,6 +195,19 @@ public class GuideActivity extends Activity {
         note.setTextColor(style.equals("yellow")?0xffffed91:dark?Color.WHITE:0xff101b29);
         note.setBackground(round(dark?0xff101b29:style.equals("sky")?0xffceefff:0xfaffffff));
         note.setText(value);note.scrollTo(0,0);note.setVisibility(View.VISIBLE);
+    }
+    void chooseLabel(){
+        if(!valid())return;
+        GuideFrame snapshot=shown;
+        if(snapshot.readable.isEmpty()){
+            event("UNAVAILABLE","no_readable_text");toast("Show a page with readable text in the shared app first.");return;
+        }
+        String[] labels=snapshot.readable.toArray(new String[0]);
+        labelsDialog=ScreenPrivacy.dialog(this).setTitle("Text on the last screen")
+            .setItems(labels,(d,i)->{
+                if(shown!=snapshot||!valid())return;
+                bar.field.setText(labels[i]);event("SELECTED","visible_label");search();
+            }).setNegativeButton("Close",null).show();
     }
     void prompt(boolean ask){
         if(!valid())return;
@@ -219,6 +237,38 @@ public class GuideActivity extends Activity {
             ui.post(()->{if(request==id&&shown!=null&&shown==ScreenGuide.current){card(reply);event(ok?"ANSWERED":"UNAVAILABLE","screen_question");}});
         });
     }
+    void voiceResult(String result){
+        if(!hasWindowFocus()||isFinishing()||mini)return;
+        String spoken=Commands.clean(result);
+        if(spoken.isBlank()){event("REJECTED","empty_speech");toast("No words heard. Try again.");return;}
+        event("RESULT","speech_received");
+        String action=spoken.toLowerCase(java.util.Locale.ROOT).replaceFirst("[.?!]+$","");
+        if(action.matches("stop|stop sharing")){stop();return;}
+        if(action.equals("show labels")||action.equals("labels")){chooseLabel();return;}
+        if(action.equals("float")||action.equals("minimize")){minimize();return;}
+        if(action.equals("pause")||action.equals("resume")){
+            if(ScreenGuide.active&&ScreenGuide.paused!=action.equals("pause"))control("toggle",null);
+            return;
+        }
+        if(targets!=null&&action.matches("next|next step|previous|previous step")){nextTarget();return;}
+        if((Commands.voiceRoute(spoken)||action.startsWith("ask vj "))&&Commands.searchLabel(spoken)==null
+           &&!action.matches("(?:find|tap|click|highlight) .*")){
+            Runnable handoff=()->{
+                event("ROUTED","chat_command");
+                stopService(new Intent(this,ScreenGuide.class));
+                VoiceShortcut.bringChat(this,spoken);finish();
+            };
+            if(ScreenGuide.active)ScreenPrivacy.dialog(this).setTitle("Stop sharing and run this command?")
+                .setMessage(spoken).setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->handoff.run()).show();
+            else handoff.run();
+            return;
+        }
+        String label=Commands.spokenLabel(spoken);
+        if(label.isBlank()||label.length()>120){toast("Say a short visible label");return;}
+        bar.field.setText(label);
+        if(ScreenGuide.active&&!ScreenGuide.paused){event("ROUTED","find_label");search();}
+        else toast(ScreenGuide.paused?"Resume sharing, then tap Find.":"Tap Start and choose the app to share.");
+    }
     void voice(){
         if(recognizer!=null){mute();return;}
         if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){toast("Local speech unavailable. Type the label.");return;}
@@ -231,11 +281,15 @@ public class GuideActivity extends Activity {
                 public void onReadyForSpeech(Bundle b){}public void onBeginningOfSpeech(){}public void onRmsChanged(float f){}
                 public void onBufferReceived(byte[] a){}public void onEndOfSpeech(){}public void onEvent(int t,Bundle b){}
                 public void onPartialResults(Bundle b){fill(b);}
-                public void onResults(Bundle b){if(r==recognizer){fill(b);mute();}}
+                public void onResults(Bundle b){
+                    if(r!=recognizer)return;
+                    ArrayList<String> a=b==null?null:b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    mute();voiceResult(a==null||a.isEmpty()||a.get(0)==null?"":a.get(0));
+                }
                 public void onError(int code){if(r==recognizer){event("ERROR","speech_"+code);mute();toast("Could not hear a label");}}
                 void fill(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(r==recognizer&&a!=null&&!a.isEmpty())bar.field.setText(a.get(0));}
             });
-            r.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-IN").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
+            r.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,PrivateStore.get(this,"activity.language","en-IN")).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
             event("STARTED","microphone");
         }catch(RuntimeException e){mute();toast("Voice unavailable");}
     }
@@ -245,7 +299,8 @@ public class GuideActivity extends Activity {
         boolean granted=grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
         event(granted?"GRANTED":"DENIED",code==10?"mic":"notifications");
         if(code==10){if(granted)voice();else toast("Type the label instead");}
-        else toast(granted?"Tap Start to choose an app":"Enable notifications for visible Stop controls");
+        else if(code==9&&granted)bar.post(()->{if(!isFinishing()&&!ScreenGuide.active&&!bar.field.getText().toString().isBlank())search();});
+        else if(code==9)toast("Enable notifications for visible Stop controls");
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);if(code!=81)return;
@@ -253,7 +308,7 @@ public class GuideActivity extends Activity {
         if(result!=RESULT_OK||data==null||label==null){
             event("CANCELLED","projection");if(!ScreenGuide.active)ScreenGuide.status="Sharing cancelled";return;
         }
-        try{startForegroundService(new Intent(this,ScreenGuide.class).putExtra("consent",data).putExtra("label",label));}
+        try{startForegroundService(new Intent(this,ScreenGuide.class).putExtra("consent",data).putExtra("label",label).putExtra("run",run));}
         catch(RuntimeException e){event("ERROR","foreground_service");toast("Could not start screen guide");}
     }
     @Override public boolean onKeyUp(int code,KeyEvent event){if(code==KeyEvent.KEYCODE_ESCAPE){stop();return true;}return super.onKeyUp(code,event);}

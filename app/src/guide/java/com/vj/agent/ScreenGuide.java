@@ -19,6 +19,8 @@ public class ScreenGuide extends Service {
     static volatile long deadline;
     final Handler ui=new Handler(Looper.getMainLooper());
     MediaProjection projection;VirtualDisplay display;ImageReader reader;TextRecognizer ocr;
+    int scans,hits;
+    String lastOutcome="",endCode="system_stopped";
     boolean processing,ending,queued;long last;int epoch;String target;DiagnosticLog.Trace trace;
     public IBinder onBind(Intent i){return null;}
     PendingIntent action(String name){
@@ -55,13 +57,14 @@ public class ScreenGuide extends Service {
                 String value=i.getStringExtra("label");
                 if(value!=null&&!value.isBlank()&&value.length()<=120){
                     target=value;epoch++;trace.log("UPDATED","label");
-                    if(current!=null)current=current.find(target);
+                    if(current!=null){current=current.find(target);trace.log("FIND",current.outcome);}
                     update(paused?"Paused":current==null?"Looking for label":current.message);
                 }
                 return START_NOT_STICKY;
             }
             if(active)return START_NOT_STICKY;
-            trace=DiagnosticLog.start(this,DiagnosticLog.id(),"screen_guide");
+            String session=i.getStringExtra("run");
+            trace=DiagnosticLog.start(this,session==null?DiagnosticLog.id():session,"screen_guide");
             target=i.getStringExtra("label");if(target==null||target.isBlank())throw new IllegalArgumentException();
             NotificationManager manager=getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel("screen_guide","Screen guide",NotificationManager.IMPORTANCE_LOW));
@@ -132,7 +135,11 @@ public class ScreenGuide extends Service {
                 if(!task.isSuccessful()){trace.log("ERROR","ocr");end("Could not read screen");return;}
                 try{
                     GuideFrame next=new GuideFrame(shot,task.getResult(),target);
-                    if(!next.message.equals(status))trace.log("FRAME",next.match!=null?"match":next.count>1?"multiple":"missing");
+                    scans++;
+                    if(next.match!=null)hits++;
+                    if(!next.outcome.equals(lastOutcome)||scans%12==0){
+                        trace.log("FRAME",next.outcome);lastOutcome=next.outcome;
+                    }
                     current=next;update(next.message);
                 }catch(RuntimeException e){trace.fail(e);end("Screen unavailable");}
             });
@@ -140,12 +147,23 @@ public class ScreenGuide extends Service {
     }
     void end(String reason){
         if(ending)return;
+        endCode=switch(reason){
+            case "Stopped" -> "user_stop";
+            case "Two-minute session finished","Session finished" -> "time_limit";
+            case "Sharing ended" -> "projection_revoked";
+            case "Enable screen guide notifications" -> "notifications_disabled";
+            default -> "session_error";
+        };
         ending=true;active=false;paused=false;status=reason;current=null;stopSelf();
     }
     public void onDestroy(){
         if(!ending)status="Stopped";
         ending=true;active=false;paused=false;current=null;target=null;ui.removeCallbacksAndMessages(null);
         if(display!=null)display.release();if(reader!=null)reader.close();if(projection!=null)projection.stop();if(ocr!=null)ocr.close();
-        if(trace!=null)trace.log("ENDED","released");super.onDestroy();
+        if(trace!=null){
+            trace.log("SUMMARY","frames_"+scans+".matches_"+hits);
+            trace.log("ENDED",endCode);
+        }
+        super.onDestroy();
     }
 }

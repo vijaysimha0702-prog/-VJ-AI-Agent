@@ -13,11 +13,19 @@ final class CartWorkflow {
         String s=normalize(text);
         return s.matches(".*\\bzomato\\b.*")&&s.matches(".*\\b(cart|search|find|select|choose|pick|add|order)\\b.*");
     }
+    static String restaurantOnly(String text){
+        if(text==null||!isCart(text)||text.length()>250)return "";
+        Matcher m=Pattern.compile("(?i)^(?:(?:open|launch|on|in) )?zomato(?: app)?(?:,? (?:and|then|and then))?[, ]+(?:search(?: for)?|find) (?:restaurant )?(.+)$")
+            .matcher(Commands.clean(text).replaceFirst("[?.!]+$",""));
+        if(!m.matches())return "";
+        String name=m.group(1).trim();
+        return name.length()>120||name.matches("(?i).*\\b(cart|pick|add|order|then|select|pay|buy)\\b.*")?"":name;
+    }
     static Request parse(String text) {
         if(!isCart(text)||text.length()>600)return null;
-        String s=text.trim().replaceAll("\\s+"," ").replaceFirst("[.!?]+$","")
+        String s=Commands.clean(text).replaceFirst("(?i)zomato app\\b","Zomato").replaceAll("\\s+"," ").replaceFirst("[.!?]+$","")
             .replaceFirst("(?i)\\s+(?:on|in|using|via) zomato$","")
-            .replaceFirst("(?i)^(?:please )?(?:(?:open|launch|in|on) )?zomato[, ]+(?:and |then )?","")
+            .replaceFirst("(?i)^(?:please )?(?:(?:open|launch|in|on) )?zomato[, ]+(?:and then |and |then )?","")
             .replaceFirst("(?i)\\s+(?:and |then )?add (?:it )?(?:in|to) (?:my |the )?cart$","")
             .replaceFirst("(?i)\\s+(?:in|to) (?:my |the )?cart$","");
         if(danger(normalize(s))||s.matches("(?i).*\\b(?:two|three|four|five|\\d+)\\s+(?:portions?|plates?)\\b.*"))return null;

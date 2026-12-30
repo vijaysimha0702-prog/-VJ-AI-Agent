@@ -13,20 +13,56 @@ public final class GuideFrame {
     public final String message;
     final String target;
 
+    final List<String> readable=new ArrayList<>();
+    final String outcome;
+    static String key(String s){
+        return java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC)
+            .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}\\p{M}]+","");
+    }
     public GuideFrame(Bitmap image,Text labels,String target){
         this.image=image;this.labels=labels;this.target=target;
-        List<Rect> hits=new ArrayList<>();
+        Set<Rect> hits=new LinkedHashSet<>();
+        String wanted=key(target);
+        boolean any=false;
         for(Text.TextBlock block:labels.getTextBlocks()){
             for(Text.Line line:block.getLines()){
-                if(target.equalsIgnoreCase(line.getText().trim()))hits.add(line.getBoundingBox());
-                else for(Text.Element word:line.getElements()){
-                    if(target.equalsIgnoreCase(word.getText()))hits.add(word.getBoundingBox());
+                String lineText=line.getText().trim();
+                if(!key(lineText).isEmpty()){
+                    any=true;
+                    if(lineText.length()<=120&&readable.size()<48&&!readable.contains(lineText))readable.add(lineText);
+                }
+                if(wanted.isEmpty())continue;
+                // Match whole OCR words, including phrases embedded in a longer label.
+                // "Add" never matches "Address". Ambiguous labels never point at one result.
+                List<Text.Element> words=line.getElements();
+                if(words.isEmpty()){
+                    if(key(lineText).equals(wanted)&&line.getBoundingBox()!=null)hits.add(line.getBoundingBox());
+                    continue;
+                }
+                List<String> parts=new ArrayList<>(words.size());
+                for(Text.Element word:words)parts.add(key(word.getText()));
+                for(int i=0;i<words.size();i++){
+                    if(parts.get(i).isEmpty())continue;
+                    StringBuilder full=new StringBuilder();Rect bounds=new Rect();
+                    for(int j=i;j<words.size();j++){
+                        full.append(parts.get(j));
+                        if(!wanted.startsWith(full.toString()))break;
+                        Rect r=words.get(j).getBoundingBox();
+                        if(r!=null)bounds.union(r);
+                        if(full.length()==wanted.length()){
+                            if(!bounds.isEmpty())hits.add(bounds);
+                            break;
+                        }
+                    }
                 }
             }
         }
-        count=hits.size();match=count==1?hits.get(0):null;
-        message=match==null?(count>1?"Multiple matches • use a longer label":"Label not found on last screen")
-            :"Match • "+Plan.position(match.centerX(),match.centerY(),image.getWidth(),image.getHeight());
+        count=hits.size();match=count==1?hits.iterator().next():null;
+        outcome=match!=null?"unique_label":count>1?"multiple_labels":!any?"no_readable_text":"label_absent";
+        message=match!=null?"Match • "+Plan.position(match.centerX(),match.centerY(),image.getWidth(),image.getHeight())
+            :count>1?"Several matches • try a longer phrase"
+            :!any?"No readable text • check the shared app"
+            :"No match • try Labels in VJ";
     }
     GuideFrame find(String label){return new GuideFrame(image,labels,label);}
     public Bitmap annotated(){

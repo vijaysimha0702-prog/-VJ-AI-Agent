@@ -62,6 +62,7 @@ final class DiagnosticLog {
             .put("feature","manual_test").put("event","USER_NOTE").put("note",note));}catch(Exception e){return false;}
     }
     private static boolean add(Context c,JSONObject e){
+        try{e.put("build",BuildConfig.VERSION_NAME);}catch(JSONException ignored){}
         JSONArray a=entries(c);a.put(e);while(a.length()>LIMIT)a.remove(0);
         return PrivateStore.put(c,KEY,a.toString());
     }
@@ -76,7 +77,7 @@ final class DiagnosticLog {
             }
             JSONObject out=new JSONObject().put("schema","vj-test-report-v2").put("exported_at",Instant.now().toString())
               .put("version",c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName)
-              .put("edition",BuildConfig.OFFLINE_ONLY?"offline":"online-capable")
+              .put("edition",BuildConfig.GUIDE?"guide":BuildConfig.OFFLINE_ONLY?"offline":"online-capable")
               .put("cart_automation_available",BuildConfig.CART_ENABLED).put("device_model",Build.MODEL)
               .put("android_sdk",Build.VERSION.SDK_INT).put("event_limit",LIMIT).put("automatic_content","metadata_only")
               .put("logging_enabled",enabled(c)).put("event_counts",counts).put("events",events);return out.toString(2);

@@ -68,6 +68,39 @@ public final class GuideChecks {
         Context c=t.getTargetContext();
         boolean local="personal".equals(BuildConfig.BUILD_TYPE);
         if(t.ci&&local)testScreenshots(t,main);
+        t.assertTrue(!VoiceShortcut.posted(main),"Shortcut must start off");
+        t.assertTrue(!c.getPackageManager().getActivityInfo(new ComponentName(c,VoiceShortcut.class),0).exported,"Voice entry exported");
+        t.assertTrue(VoiceShortcut.take(new Intent().putExtra("vj.shortcut.ticket","forged"))==null,"Rejected external request");
+        t.clickButton("Voice");t.clickButton("Turn on");
+        t.until(()->VoiceShortcut.posted(main),"No tap to speak notification");
+        for(android.service.notification.StatusBarNotification row:c.getSystemService(NotificationManager.class).getActiveNotifications()){
+            if(row.getId()!=VoiceShortcut.ID)continue;
+            Notification note=row.getNotification();
+            t.assertTrue(note.getTimeoutAfter()==900000L&&note.contentIntent!=null&&note.contentIntent.isImmutable()&&note.visibility==Notification.VISIBILITY_SECRET,"Shortcut privacy or expiry");
+        }
+        t.assertTrue(main.localRecognizer==null,"Mic started without tapping shortcut");
+        t.clickButton("Voice");t.clickButton("Turn off");
+        t.until(()->!VoiceShortcut.posted(main),"Shortcut not removed");
+        t.mark("Opt-in notification is private, time-limited and removable, without starting a microphone");
+        CartChecks.speak(t,main,"Open You Tube and search for TestTopicVJ");
+        t.clickButton("Cancel");
+        t.until(main::hasWindowFocus,"Voice search not cancelled");
+        t.assertTrue(!DiagnosticLog.report(c).contains("TestTopicVJ"),"Query in logs");
+        t.mark("Spoken app search waits for confirmation, supports cancellation and omits query from logs");
+        t.submit(main,"What time is it then open Camera");t.clickButton("Start plan");
+        t.until(()->main.plan!=null,"Plan missing");
+        CartChecks.speak(t,main,"Run step");t.until(()->main.plan.waiting,"Voice step not run");
+        CartChecks.speak(t,main,"Done");t.until(()->main.plan.index==1,"Spoken Done ignored");
+        CartChecks.speak(t,main,"Pause");t.until(()->main.plan.paused,"Voice pause ignored");
+        CartChecks.speak(t,main,"Stop");t.until(()->main.plan==null,"Spoken Stop ignored");
+        t.mark("A reviewed plan can run, confirm, pause and stop using simulated final speech results");
+        CartChecks.speak(t,main,"Open Zomato and search for restaurant Paradise.");
+        t.until(()->{
+            AccessibilityNodeInfo root=t.getUiAutomation().getRootInActiveWindow();
+            return root!=null&&!root.findAccessibilityNodeInfosByText("Paradise").isEmpty();
+        },"Lost restaurant from search request");
+        t.clickButton("Cancel");t.until(main::hasWindowFocus,"Zomato search not cancelled");
+        t.mark("Zomato restaurant-only voice request pre-fills review and cancels without leaving VJ");
         t.runOnMainSync(()->{
             main.bar.field.setText("kept draft");main.bar.handle.performClick();
             t.assertTrue(main.bar.compact&&main.bar.field.getVisibility()==View.GONE&&main.bar.stop.isShown(),"Minimize hid Stop");
@@ -84,6 +117,7 @@ public final class GuideChecks {
         Bitmap sample=Bitmap.createBitmap(800,640,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(sample);canvas.drawColor(Color.WHITE);Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
         pen.setColor(Color.BLACK);pen.setTextSize(76);canvas.drawText("Settings",40,120,pen);canvas.drawText("Add",40,325,pen);canvas.drawText("Add",40,560,pen);
+        pen.setTextSize(42);canvas.drawText("Search for mobile data now",40,435,pen);
         TextRecognizer reader=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         try{
             Text labels=Tasks.await(reader.process(InputImage.fromBitmap(sample,0)),30,TimeUnit.SECONDS);
@@ -93,6 +127,13 @@ public final class GuideChecks {
             t.assertTrue(result.getPixel(match.match.left,match.match.top)==0xff40ffbb,"Highlight not drawn");
             t.assertTrue(match.find("Add").count==2&&match.find("Add").match==null,"Duplicate target highlighted");
             t.assertTrue(match.find("Missing").match==null,"Nonexistent target highlighted");
+            t.assertTrue(match.find("Mobile-data").match!=null&&match.find("mobile data").match!=null,"Multiword phrase inside line");
+            t.assertTrue(match.find("mobile data").readable.size()>=3,"No OCR label list");
+            t.assertTrue("label_absent".equals(match.find("random missing").outcome)&&"multiple_labels".equals(match.find("Add").outcome),"Missing and multiple distinction");
+            Bitmap blank=Bitmap.createBitmap(780,480,Bitmap.Config.ARGB_8888);blank.eraseColor(Color.WHITE);
+            Text empty=Tasks.await(reader.process(InputImage.fromBitmap(blank,0)),30,TimeUnit.SECONDS);
+            t.assertTrue("no_readable_text".equals(new GuideFrame(blank,empty,"Storage").outcome),"Blank frame mistaken for missing label");
+            t.mark("Real OCR handles embedded phrases and punctuation, distinguishing blank screens, missing text and duplicates");
             t.mark("On-device OCR finds unique label, draws highlight and rejects duplicates and missing labels");
         }finally{reader.close();}
         Instrumentation.ActivityMonitor monitor=t.addMonitor(GuideActivity.class.getName(),null,false);
@@ -116,7 +157,10 @@ public final class GuideChecks {
             t.mark("Android screen sharing cancelled through the system dialog, no capture retained");
             project(t,guide,c);
         }
-        t.runOnMainSync(guide::finish);
+        t.runOnMainSync(()->guide.voiceResult("Open Wi Fi settings."));
+        t.until(()->t.foreground().equals("com.android.settings"),"Screen mic handoff to Wi-Fi settings failed");
+        t.returnTo(main);
+        t.mark("Screen Guide mic routes simulated app command via private handoff to real Android Wi-Fi settings");
         t.until(()->main.hasWindowFocus(),"Guide did not return to chat");
         t.mark("Guide returns to chat");
     }
@@ -198,6 +242,19 @@ public final class GuideChecks {
         t.until(()->ScreenGuide.current!=null&&ScreenGuide.current.count==0&&guide.shown==ScreenGuide.current,"Live target did not update");
         t.assertTrue(!DiagnosticLog.report(c).contains("VJMissingTestLabel"),"Screen label logged");
         t.mark("Mid-session target change uses the existing preview without logging the new label");
+        t.runOnMainSync(()->guide.voiceResult("Find Storage."));
+        t.until(()->ScreenGuide.current!=null&&ScreenGuide.current.match!=null&&ScreenGuide.current.target.equals("Storage")&&guide.shown==ScreenGuide.current,"Spoken Find did not search the last frame");
+        t.clickButton("Labels");
+        t.until(()->guide.labelsDialog!=null&&guide.labelsDialog.isShowing(),"Labels list missing");
+        t.runOnMainSync(()->{
+            android.widget.ListView list=guide.labelsDialog.getListView();int pos=-1;
+            for(int j=0;j<list.getCount();j++)if("Battery".equalsIgnoreCase(list.getItemAtPosition(j).toString()))pos=j;
+            t.assertTrue(pos>=0,"Battery missing from OCR picker");
+            list.performItemClick(list.getChildAt(pos),pos,list.getItemIdAtPosition(pos));
+        });
+        t.until(()->guide.hasWindowFocus()&&ScreenGuide.current!=null&&ScreenGuide.current.target.equalsIgnoreCase("Battery")&&guide.shown==ScreenGuide.current,"Label picker did not retarget preview");
+        t.assertTrue(DiagnosticLog.report(c).contains("label_absent")&&!DiagnosticLog.report(c).contains("Storage"),"OCR diagnostics missing or private");
+        t.mark("Spoken Find highlights a label in a live screen capture, and tapping Labels retargets it");
         t.runOnMainSync(()->{
             guide.card("VJ_NOTE_TEST");
             guide.preview.ink.moveTo(12,12);guide.preview.ink.lineTo(100,100);guide.preview.invalidate();
