@@ -22,19 +22,20 @@ import java.util.function.BooleanSupplier;
 /** Device/emulator smoke and integration tests. No paid APIs or external accounts. */
 public class AgentInstrumentation extends Instrumentation {
     private final List<String> passed = new ArrayList<>();
-    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+    boolean ci;
+    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments);ci=arguments!=null&&"emulator".equals(arguments.getString("vj_ci")); start(); }
 
-    private void assertTrue(boolean value, String description) {
+    void assertTrue(boolean value, String description) {
         if (!value) throw new AssertionError(description);
     }
-    private void mark(String text) {
+    void mark(String text) {
         passed.add(text);
         Bundle status = new Bundle();
         status.putString("stream", "\nPASS: " + text);
         sendStatus(0, status);
     }
-    private void idle() { waitForIdleSync(); }
-    private void until(BooleanSupplier condition, String message) throws Exception {
+    void idle() { waitForIdleSync(); }
+    void until(BooleanSupplier condition, String message) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 12000;
         while (SystemClock.elapsedRealtime() < deadline) {
             idle();
@@ -43,16 +44,16 @@ public class AgentInstrumentation extends Instrumentation {
         }
         throw new AssertionError(message);
     }
-    private String response(MainActivity a) {
+    String response(MainActivity a) {
         AtomicReference<String> last = new AtomicReference<>("");
         runOnMainSync(() -> last.set(a.lastReply));
         return last.get();
     }
-    private void submit(MainActivity a, String text) {
+    void submit(MainActivity a, String text) {
         runOnMainSync(() -> { a.input.setText(text); a.send.performClick(); });
         idle();
     }
-    private void clickButton(String text) throws Exception {
+    void clickButton(String text) throws Exception {
         until(() -> {
             AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
             if (root == null) return false;
@@ -85,14 +86,14 @@ public class AgentInstrumentation extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    private String foreground(){
+    String foreground(){
         AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
         return root==null?"":String.valueOf(root.getPackageName());
     }
-    private void back(){
+    void back(){
         getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
     }
-    private void returnTo(MainActivity main) throws Exception {
+    void returnTo(MainActivity main) throws Exception {
         runOnMainSync(()->main.startActivity(new Intent(main,MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP)));
         until(()->foreground().equals(main.getPackageName())&&main.hasWindowFocus(),"Return to VJ failed");
@@ -161,7 +162,7 @@ public class AgentInstrumentation extends Instrumentation {
         assertTrue(generated.get().contains(prompt)&&!DiagnosticLog.report(c).contains(prompt),"Preferences missing or logged");
         submit(main,"Cancel my next answer");
         assertTrue(entered.await(12,TimeUnit.SECONDS),"Fake model didn't start");
-        runOnMainSync(()->main.send.performClick());released.countDown();
+        runOnMainSync(()->main.bar.stop.performClick());released.countDown();
         main.worker.submit(()->{}).get(12,TimeUnit.SECONDS);idle();
         assertTrue(!main.busy&&!response(main).contains("STALE_RESPONSE"),"Stale model output rendered");
         runOnMainSync(()->{main.nano=saved;main.modelStatus=oldStatus;main.privateRemove("instructions");main.checkModel(false);});
@@ -223,7 +224,8 @@ public class AgentInstrumentation extends Instrumentation {
             clickButton("Done");until(()->main.plan.index==1,"Step failed");
             if(BuildConfig.GUIDE){
                 clickButton("Run step");
-                until(()->foreground().toLowerCase(Locale.ROOT).contains("camera"),"Camera did not reach foreground. Active package "+foreground());
+                until(()->foreground().toLowerCase(Locale.ROOT).contains("camera"),"Camera did not reach foreground");
+                mark("Camera package reached foreground");
                 returnTo(main);
                 clickButton("Done");until(()->main.plan==null,"Camera plan not finished");
                 assertTrue(response(main).contains("confirmed all steps"),"Missing plan completion");
@@ -289,7 +291,8 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(response(main).contains("removed"),"Memory not deleted");
             mark("Explicit preference save, recall and forget");
             submit(main,"Open Zomato and search for restaurant Paradise and add Chicken Biryani to cart");
-            if(BuildConfig.CART_ENABLED){clickButton("Cancel");mark("Cart task presents user review before opening Zomato");}
+            if(BuildConfig.GUIDE){clickButton("Cancel");mark("Reviewed Zomato guidance can be cancelled without actions");}
+            else if(BuildConfig.CART_ENABLED){clickButton("Cancel");mark("Cart task presents user review before opening Zomato");}
             else {assertTrue(response(main).contains("not included"),"Starter did not block cart automation");mark("Starter explicitly blocks accessibility automation");}
             Intent export=capture(main,main::exportReply,"export");
             assertTrue(Intent.ACTION_CREATE_DOCUMENT.equals(export.getAction())&&"text/plain".equals(export.getType()),"Export intent incorrect");
@@ -367,13 +370,11 @@ public class AgentInstrumentation extends Instrumentation {
                     assertTrue(Arrays.stream(info.services).anyMatch(x->x.name.endsWith(".ScreenGuide")&&!x.exported),"Guide service absent or exported");
                     Intent intent=capture(main,main::screenGuide,"screen guide");
                     assertTrue(intent.getComponent().getClassName().endsWith(".GuideActivity"),"Guide screen missing");
-                    String recognized=(String)Class.forName("com.vj.agent.ScreenGuide").getMethod("checkRecognition").invoke(null);
-                    assertTrue(recognized.toLowerCase(Locale.ROOT).contains("settings"),"Offline recognition fixture failed");
-                    mark("Bundled offline OCR reads Settings from a generated screen image");
                     mark("Guide voice permission, internal screen service and launch intent");
+                    Class.forName("com.vj.agent.GuideChecks").getMethod("exercise",AgentInstrumentation.class,MainActivity.class).invoke(null,this,main);
                 }else assertTrue(info.requestedPermissions==null||!Arrays.asList(info.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO),"Starter requests microphone access");
                 submit(main,"Open Zomato and search for restaurant Test restaurant and add Test item to cart");
-                assertTrue(response(main).contains("not included"),"Starter exposes automation");
+                if(BuildConfig.GUIDE)clickButton("Cancel");else assertTrue(response(main).contains("not included"),"Starter exposes automation");
                 mark("Accessibility service absent and automated cart blocked");
             }
             if(BuildConfig.OFFLINE_ONLY){
@@ -468,6 +469,7 @@ public class AgentInstrumentation extends Instrumentation {
             result.putString("stream","\nVJ_TESTS_PASSED: "+passed.size()+" Android checks\n"+String.join("\n",passed)+"\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable e){
+            if(e.getCause()!=null)e=e.getCause();
             result.putString("stream","\nVJ_TESTS_FAILED after "+passed.size()+" checks: "+e+"\n"+android.util.Log.getStackTraceString(e));
             finish(Activity.RESULT_CANCELED,result);
         }

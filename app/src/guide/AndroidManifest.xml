@@ -5,6 +5,9 @@
     <application android:label="VJ Guide" android:usesCleartextTraffic="false" tools:replace="android:label,android:usesCleartextTraffic">
         <service android:name=".CartAccessibilityService" tools:node="remove"/>
         <service android:name=".ScreenGuide" android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <service android:name=".GuideTile" android:icon="@drawable/vj_tile" android:label="VJ Guide" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
         <activity android:name=".GuideActivity" android:exported="false"/>
     </application>
 </manifest>
