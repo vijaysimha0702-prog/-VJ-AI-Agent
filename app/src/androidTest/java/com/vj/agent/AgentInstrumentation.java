@@ -173,19 +173,24 @@ public class AgentInstrumentation extends Instrumentation {
         clickButton("Schedule");
         until(()->ReminderStore.list(c).length()==1,"Short alarm not registered");
         int expected=ReminderStore.list(c).getJSONObject(0).getInt("id");
-        long deadline=SystemClock.elapsedRealtime()+100_000;
+        // Android can batch this inexact alarm. Do not invoke the receiver or grant
+        // exact-alarm permission in tests. Record the real delivery latency.
+        long started=SystemClock.elapsedRealtime();
+        long deadline=started+180_000;
         while(SystemClock.elapsedRealtime()<deadline){
             for(android.service.notification.StatusBarNotification event:c.getSystemService(NotificationManager.class).getActiveNotifications()){
                 if(event.getId()==expected&&"check delivery".equals(event.getNotification().extras.getString(Notification.EXTRA_TEXT))){
                     until(()->ReminderStore.list(c).length()==0,"Delivered alarm still pending");
                     c.getSystemService(NotificationManager.class).cancel(expected);
-                    mark("Android AlarmManager delivers a real scheduled notification without invoking receiver in test");
+                    mark("Android AlarmManager delivers a real scheduled notification without invoking receiver in test, elapsed "+(SystemClock.elapsedRealtime()-started)+" ms");
                     return;
                 }
             }
             SystemClock.sleep(250);
         }
-        throw new AssertionError("Alarm did not arrive in the emulator test window");
+        throw new AssertionError("Android alarm missed the test window. Pending="+
+            ReminderStore.contains(ReminderStore.list(c),expected)+" notifications="+
+            c.getSystemService(NotificationManager.class).areNotificationsEnabled());
     }
 
     // Render only the empty layout of the disposable CI device, never a shared screen.
@@ -334,7 +339,6 @@ public class AgentInstrumentation extends Instrumentation {
 
             ReminderStore.remove(c,id);assertTrue(ReminderStore.list(c).length()==0,"Reminder cancellation failed");
             mark("Reminder cancellation clears storage");
-            if(BuildConfig.GUIDE)liveAlarm(main,c);
             int notificationId=ReminderStore.add(c,"CI notification fixture",System.currentTimeMillis()+60_000);
             String linked=ReminderStore.list(c).getJSONObject(0).getString("run");
             runOnMainSync(()->new BootReceiver().onReceive(c,new Intent(Intent.ACTION_BOOT_COMPLETED)));
@@ -483,6 +487,7 @@ public class AgentInstrumentation extends Instrumentation {
                 mark("Model HTTP failure results in recoverable error");
             }
             }
+            if(BuildConfig.GUIDE)liveAlarm(main,c);
             if(local&&ci)runOnMainSync(()->ScreenPrivacy.toggle(main));
             ActivityMonitor recreation=addMonitor(MainActivity.class.getName(),null,false);
             runOnMainSync(main::recreate);

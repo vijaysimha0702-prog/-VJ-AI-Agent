@@ -20,7 +20,7 @@ adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
 EXTRA=()
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then EXTRA=(-e vj_ci emulator); fi
 echo "Emulator test mode ${EXTRA[*]}"
-timeout 210s adb shell am instrument -w -r "${EXTRA[@]}" "$PACKAGE.test/com.vj.agent.AgentInstrumentation" | tee "android-test-output-$FLAVOR.txt"
+timeout 330s adb shell am instrument -w -r "${EXTRA[@]}" "$PACKAGE.test/com.vj.agent.AgentInstrumentation" | tee "android-test-output-$FLAVOR.txt"
 grep -q 'VJ_TESTS_PASSED' "android-test-output-$FLAVOR.txt"
 ! grep -q 'VJ_TESTS_FAILED' "android-test-output-$FLAVOR.txt"
 if [[ "$FLAVOR" == guide && -n "${GITHUB_ACTIONS:-}" ]]; then
