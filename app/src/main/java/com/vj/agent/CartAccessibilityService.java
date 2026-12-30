@@ -16,6 +16,7 @@ public class CartAccessibilityService extends AccessibilityService {
     private CartWorkflow workflow;
     private CartWorkflow.Request request;
     private long started; private boolean sawTarget; private String diagnosticRun="",lastWait="";
+    private boolean paused;
     private LinearLayout overlay; private TextView progress;
     private final Runnable tick=this::advance;
     @Override protected void onServiceConnected(){connected=this;DiagnosticLog.record(this,DiagnosticLog.id(),"cart_service","CONNECTED","android_service",0);}
@@ -25,11 +26,17 @@ public class CartAccessibilityService extends AccessibilityService {
     boolean begin(CartWorkflow.Request r,String run){
         if(!BuildConfig.CART_ENABLED)return false;
         if(workflow!=null)finish("Previous session ended");
-        request=r;workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;diagnosticRun=run;lastWait="";
+        paused=false;request=r;workflow=new CartWorkflow(r);started=SystemClock.elapsedRealtime();sawTarget=false;diagnosticRun=run;lastWait="";
         DiagnosticLog.record(this,diagnosticRun,"cart","STARTED","local_session",0);
         try{
             overlay=new LinearLayout(this);overlay.setOrientation(LinearLayout.VERTICAL);overlay.setPadding(18,12,18,12);overlay.setBackgroundColor(0xff173246);
             progress=new TextView(this);progress.setTextColor(0xffffffff);progress.setText("VJ • Finding restaurant");progress.setTextSize(13);overlay.addView(progress);
+            Button pause=new Button(this);pause.setText("PAUSE");pause.setOnClickListener(v->{
+                if(workflow==null)return;
+                paused=!paused;pause.setText(paused?"RESUME":"PAUSE");
+                progress.setText(paused?"VJ • Paused":"VJ • Checking app");
+                DiagnosticLog.record(this,diagnosticRun,"cart",paused?"PAUSED":"RESUMED","user",SystemClock.elapsedRealtime()-started);
+            });overlay.addView(pause);
             Button stop=new Button(this);stop.setText("STOP VJ");stop.setContentDescription("Stop VJ cart task");stop.setOnClickListener(v->finish("Stopped by you"));overlay.addView(stop);
             WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,android.graphics.PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.END;
             getSystemService(WindowManager.class).addView(overlay,p);
@@ -44,6 +51,7 @@ public class CartAccessibilityService extends AccessibilityService {
     private void advance(){
         if(workflow==null)return;
         if(SystemClock.elapsedRealtime()-started>90000){finish("Cart session timed out. Check Zomato manually.");return;}
+        if(paused){handler.postDelayed(tick,500);return;}
         AccessibilityNodeInfo root=getRootInActiveWindow();
         if(root==null){if(!lastWait.equals("no_root")){DiagnosticLog.record(this,diagnosticRun,"cart","WAIT","no_root",SystemClock.elapsedRealtime()-started);lastWait="no_root";}handler.postDelayed(tick,800);return;}
         String pkg=String.valueOf(root.getPackageName());

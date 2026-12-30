@@ -1,0 +1,43 @@
+# VJ Guide for Android 14 and newer
+
+VJ Guide is a private Android assistant. The interaction design follows the [Skydive demonstration](https://openai.com/index/meet-skydive/) and [desktop controls](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows). VJ runs its own Android code. It has no access to Skydive, GPT model weights, ChatGPT account history, or a ChatGPT subscription.
+
+## Using the app
+
+1. Open **VJ Guide**. Type in the blue bar or tap the microphone. Review the draft and press the up arrow. VJ never runs partial dictation.
+2. Try **What time is it then open Camera**. Review both commands and tap **Start plan**. Tap **Run step** and check the result before pressing **Done**. The square button stops VJ. It cannot reverse a previous action in another app.
+3. For a screen hint, type **Point to Battery** or select **Screen**. Choose **Start** and grant Android permission to share one app. Use a non-sensitive screen such as Settings. Return via the notification to see the last sampled frame. The preview is a snapshot. The underlying screen may have changed.
+4. **Float** opens a small movable status window on supported phones. Android controls its size and position. Use the notification if floating mode is unavailable. The status shows a region only. The private screen image stays in the full preview.
+5. **Logs** opens local diagnostics. Check **View / export report** before manually saving a copy. Automatic events omit content. Manual notes and device information appear in the unencrypted export. Keep it private.
+6. Use **Menu → Add Quick Settings tile** to request a shortcut. Use **Menu → Settings → Delete all local private data** to reset the vault. Avoid deleting the app to resolve an update conflict. CI debug signing keys can change.
+
+## Feature comparison
+
+| # | Capability | VJ implementation and limits |
+|---|---|---|
+| 1 | Launch during work | Launcher and optional Android Quick Settings tile. Opening VJ grants no microphone or sharing permission. |
+| 2 | Floating command bar | The blue top bar minimizes and expands. Drag the small VJ handle sideways. Voice, typing and the black Stop control share the bar. |
+| 3 | Voice and text | English, Telugu or Hindi on-device dictation where Android supports them. The local phone command vocabulary is English. Tap Mute to end listening. Ctrl+D also toggles dictation in chat on a hardware keyboard. |
+| 4 | Response cards and colors | Choose **Menu → Answer colors** or type **black background**, **white background**, **yellow text**, or **blue text**. |
+| 5 | Personal instructions | **Menu → Custom instructions** applies encrypted local reply preferences when on-device AI is available. |
+| 6 | Phone tools | Local time, installed app launch, browser and YouTube search, map queries, Wi-Fi and other Settings panels, Clock alarms and timers, local reminders. Other apps handle their own network activity. |
+| 7 | Multi-step work | Join two to six supported commands with **then**. Review each step. Pause, resume, retry, stop or edit a pending step. A failed launch or cancelled reminder cannot advance to Done. |
+| 8 | Change instructions | Tap Edit before running a step or type **Change step to Open Wi-Fi settings**. Change a screen label with **Find** during a share. |
+| 9 | Review consequential actions | **Dial 1234567890**, **Draft a message Running late**, and **Create a calendar event for Review** ask before opening another app. The user completes any call, send or save. |
+| 10 | Screen awareness | Android MediaProjection, bundled Latin OCR and local label matching. Android protects some windows. No password screens, payment pages or personal details should be shared. |
+| 11 | Pointing | A unique label gets a box, arrow and approximate position. Missing or duplicate labels produce guidance. The pointer is drawn on the private preview. |
+| 12 | Drawing and notes | Trace on the preview, type a temporary Note, restore Pointer or Clear all markings. The preview and notes are transient. |
+| 13 | Screen questions | Ask uses recognized text with supported on-device Gemini Nano. It cannot invoke tools from a screen answer. No online fallback. |
+| 14 | Speed | Deliberate, Balanced and Fast change the minimum screen reading interval. Device load and screen changes affect actual speed. |
+| 15 | Session limits | Screen sharing uses a visible countdown, pauses halfway and stops after two minutes. Pause drops the frame and detaches the capture surface. |
+| 16 | Stop and take over | The black square, Escape in the foreground, and capture notification controls stop work. Late chat output after Stop is discarded. The operating system or AI runtime may finish work already submitted. |
+| 17 | Shopping guidance | Try **Open Zomato and search for restaurant Paradise and add Chicken Biryani to cart**. Use **Guide me** to track the restaurant, then the dish on a shared Zomato screen. The user searches, picks the branch and taps Add. VJ Guide cannot add, pay or order. |
+| 18 | Diagnostics and feedback | Encrypted local events, error codes, elapsed time, user-added notes, preview and manual export. Reports never upload automatically. |
+| 19 | General desktop control | Unavailable. There is no global input injection, autonomous click or typing across arbitrary apps, or assistant takeover of the keyboard. |
+| 20 | Streaming model and safety | VJ uses sampled OCR, local voice and command checks. Continuous audio/video inference, proprietary monitors, desktop speed tiers and performance claims are outside this build. |
+
+## Verification boundaries
+
+Use the GitHub Actions run corresponding to the exact commit. The **Test guide** job builds and installs the APK on an Android 14 emulator. The instrumentation distinguishes actual foreground transitions and scheduled alarms, intercepted intents, synthetic OCR fixtures, simulated permission results, and a fake on-device model. CI screen sharing uses only the empty emulator with no accounts. The local JVM cart workflow suite uses synthetic screens. No test places a real order.
+
+A physical Samsung device is required to verify vendor permissions, model readiness, dictation quality, shortcuts, Play Protect acceptance and compatibility with installed third-party applications. Leave Play Protect enabled. Stop installation if it warns. A debug APK is for evaluation and is not a store-signed production release.

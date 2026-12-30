@@ -28,6 +28,48 @@ public class GuideActivity extends Activity {
     Future<?> answer;
     int request;
     String pending;
+    LinearLayout panel;
+    TextView floating;
+    boolean mini;
+    boolean lastPause;
+    PictureInPictureParams miniParams(){
+        PendingIntent pause=PendingIntent.getService(this,0,new Intent(this,ScreenGuide.class).setAction("toggle"),PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,ScreenGuide.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
+        lastPause=ScreenGuide.paused;
+        String toggle=lastPause?"Resume":"Pause";
+        return new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(2,1))
+            .setActions(java.util.Arrays.asList(
+                new RemoteAction(android.graphics.drawable.Icon.createWithResource(this,lastPause?android.R.drawable.ic_media_play:android.R.drawable.ic_media_pause),toggle,toggle,pause),
+                new RemoteAction(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_delete),"Stop","Stop sharing",stop)))
+            .build();
+    }
+    void minimize(){
+        if(!ScreenGuide.active){toast("Start sharing an app first");return;}
+        if(!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
+            toast("Use the ongoing notification on this phone");return;
+        }
+        try{
+            if(enterPictureInPictureMode(miniParams())){event("MINIMIZED","floating_status");return;}
+        }catch(RuntimeException e){event("UNAVAILABLE","pip");}
+        toast("Floating mode is unavailable. Use the notification.");
+    }
+    final Runnable miniRefresh=new Runnable(){public void run(){
+        if(!mini)return;
+        if(!ScreenGuide.active){finish();return;}
+        floating.setText("VJ   ·   "+Math.max(0,(ScreenGuide.deadline-SystemClock.elapsedRealtime())/1000)+" s\n"+ScreenGuide.status);
+        if(lastPause!=ScreenGuide.paused)setPictureInPictureParams(miniParams());
+        ui.postDelayed(this,500);
+    }};
+    @Override public void onPictureInPictureModeChanged(boolean inMode,android.content.res.Configuration c){
+        super.onPictureInPictureModeChanged(inMode,c);
+        mini=inMode;
+        ui.removeCallbacks(miniRefresh);ui.removeCallbacks(refresh);
+        ScreenGuide.viewing=!inMode;
+        panel.setVisibility(inMode?View.GONE:View.VISIBLE);
+        floating.setVisibility(inMode?View.VISIBLE:View.GONE);
+        if(inMode){clearPreview();mute();ui.post(miniRefresh);}else if(!isFinishing())ui.post(refresh);
+    }
+
     final Runnable refresh=new Runnable(){public void run(){
         boolean active=ScreenGuide.active;
         long seconds=Math.max(0,(ScreenGuide.deadline-SystemClock.elapsedRealtime()+999)/1000);
@@ -63,8 +105,11 @@ public class GuideActivity extends Activity {
         super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setStatusBarColor(0xff68bef8);getWindow().setNavigationBarColor(0xffd5ecff);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(12),dp(16),dp(12),dp(10));
-        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff68bef8,0xffd5ecff}));setContentView(panel);
+        panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(12),dp(16),dp(12),dp(10));
+        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff68bef8,0xffd5ecff}));FrameLayout container=new FrameLayout(this);container.addView(panel);
+        floating=new TextView(this);floating.setGravity(Gravity.CENTER);floating.setTextColor(0xff081625);
+        floating.setTextSize(15);floating.setBackgroundColor(0xffb4e9ff);floating.setVisibility(View.GONE);
+        container.addView(floating,new FrameLayout.LayoutParams(-1,-1));setContentView(container);
         bar=new CommandBar(this,"Find a label",this::voice,this::search,this::stop);
         bar.field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});
         panel.addView(bar,new LinearLayout.LayoutParams(-1,-2));
@@ -72,7 +117,7 @@ public class GuideActivity extends Activity {
         LinearLayout controls=row(panel);
         button(controls,"‹ Chat",this::finish);primary=button(controls,"Start",this::search);
         toggle=button(controls,"Pause",()->control("toggle",null));
-        button(controls,"Speed",this::pace);button(controls,"Stop",this::stop);
+        button(controls,"Speed",this::pace);button(controls,"Float",this::minimize);
         hint=text(panel,"Enter a visible English label. Tap Start and share one app. Return here to see the last screen and draw on it. VJ pauses at one minute and stops at two. Avoid private screens.",15);
         shop=text(panel,"",15);shop.setBackground(round(0xeaffffff));shop.setVisibility(View.GONE);
         shop.setOnClickListener(v->nextTarget());
@@ -212,9 +257,12 @@ public class GuideActivity extends Activity {
         catch(RuntimeException e){event("ERROR","foreground_service");toast("Could not start screen guide");}
     }
     @Override public boolean onKeyUp(int code,KeyEvent event){if(code==KeyEvent.KEYCODE_ESCAPE){stop();return true;}return super.onKeyUp(code,event);}
-    protected void onResume(){super.onResume();ScreenGuide.viewing=true;ui.post(refresh);}
+    protected void onResume(){super.onResume();if(!mini){ScreenGuide.viewing=true;ui.removeCallbacks(refresh);ui.post(refresh);}}
     protected void onPause(){ScreenGuide.viewing=false;ui.removeCallbacks(refresh);mute();clearPreview();super.onPause();}
-    protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    protected void onDestroy(){
+        if(mini&&isFinishing())stopService(new Intent(this,ScreenGuide.class));
+        ui.removeCallbacksAndMessages(null);worker.shutdownNow();super.onDestroy();
+    }
     final class Ink extends ImageView {
         final Path ink=new Path();final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
         Ink(){super(GuideActivity.this);brush.setColor(0xffff4c37);brush.setStrokeWidth(dp(4));brush.setStrokeCap(Paint.Cap.ROUND);brush.setStyle(Paint.Style.STROKE);}

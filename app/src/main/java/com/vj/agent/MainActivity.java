@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
         return false;
     }
     void stopAll(){
-        stopPlan();
+        diagnostic("STOPPED","user");stopPlan();
         if(localRecognizer!=null)stopPrivateVoice();
         if(tts!=null)tts.stop();
         if(activeGeneration!=null){
@@ -249,7 +249,7 @@ public class MainActivity extends Activity {
     final int ink=0xff101b29;
     void guideMenu(){
         String[] entries={"Voice language","Custom instructions","Answer colors","Check on-device AI",
-            "Reminders","Attach a file","Use camera","Clear attachment","Test logs & feedback","Settings"};
+            "Reminders","Attach a file","Use camera","Clear attachment","Test logs & feedback","Add Quick Settings tile","Settings"};
         new AlertDialog.Builder(this).setTitle("VJ Guide").setItems(entries,(d,i)->{
             switch(i){
                 case 0 -> language();
@@ -261,6 +261,16 @@ public class MainActivity extends Activity {
                 case 6 -> camera();
                 case 7 -> clearAttachment();
                 case 8 -> diagnosticsMenu();
+                case 9 -> {
+                    if(Build.VERSION.SDK_INT>=34){
+                        try{
+                            getSystemService(android.app.StatusBarManager.class).requestAddTileService(
+                                new ComponentName(this,"com.vj.agent.GuideTile"),"VJ Guide",
+                                android.graphics.drawable.Icon.createWithResource(this,R.drawable.vj_icon),
+                                getMainExecutor(),answer->diagnostic("TILE_RESULT","code_"+answer));
+                        }catch(RuntimeException failure){diagnosticError(failure);Toast.makeText(this,"Add VJ from the Quick Settings editor.",1).show();}
+                    }
+                }
                 default -> settings();
             }
         }).show();

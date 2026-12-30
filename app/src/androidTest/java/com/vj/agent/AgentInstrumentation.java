@@ -188,6 +188,28 @@ public class AgentInstrumentation extends Instrumentation {
         throw new AssertionError("Alarm did not arrive in the emulator test window");
     }
 
+    // Render only the empty layout of the disposable CI device, never a shared screen.
+    private void renderWelcome(MainActivity main){
+        if(!ci||!BuildConfig.GUIDE||main.history.length()!=0)return;
+        AtomicReference<Bitmap> preview=new AtomicReference<>();
+        runOnMainSync(()->{
+            if(main.history.length()!=0||main.input.length()>0)return;
+            int w=main.root.getWidth(),h=main.root.getHeight();if(w<=0||h<=0)return;
+            Bitmap b=Bitmap.createBitmap(390,390*h/w,Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas view=new android.graphics.Canvas(b);view.scale(390f/w,390f/w);
+            main.root.draw(view);preview.set(b);
+        });
+        if(preview.get()==null)return;
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        preview.get().compress(Bitmap.CompressFormat.PNG,100,out);preview.get().recycle();
+        String data=Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);
+        for(int i=0;i<data.length();i+=850){
+            Bundle status=new Bundle();
+            status.putString("stream","\nVJ_WELCOME="+data.substring(i,Math.min(data.length(),i+850))+"\n");
+            sendStatus(0,status);
+        }
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         MainActivity a=null;
@@ -199,6 +221,7 @@ public class AgentInstrumentation extends Instrumentation {
             MainActivity main=a;
             assertTrue(main.input!=null && main.send!=null, "Missing input or send");
             mark("App launches; chat composer is present");
+            renderWelcome(main);
 
             submit(main,"What is VJ?");
             assertTrue(response(main).contains("Connect a model")||response(main).contains("On-device AI is not ready"),"Disconnected model guidance missing");
@@ -458,7 +481,12 @@ public class AgentInstrumentation extends Instrumentation {
                 mark("Model HTTP failure results in recoverable error");
             }
             }
-            runOnMainSync(()->main.finish());idle();a=launch();idle();MainActivity reopened=a;
+            ActivityMonitor recreation=addMonitor(MainActivity.class.getName(),null,false);
+            runOnMainSync(main::recreate);
+            MainActivity reopened=(MainActivity)waitForMonitorWithTimeout(recreation,12000);
+            removeMonitor(recreation);
+            assertTrue(reopened!=null&&reopened!=main,"Missing recreated activity");
+            until(reopened::hasWindowFocus,"Recreated activity did not gain focus");
             AtomicReference<Integer> count=new AtomicReference<>(0);runOnMainSync(()->count.set(reopened.history.length()));
             assertTrue(count.get()>0,"Chat history lost after activity recreation");
             mark("Encrypted chat history survives activity recreation");

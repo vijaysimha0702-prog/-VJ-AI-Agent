@@ -59,7 +59,7 @@ public final class GuideChecks {
             t.until(()->guide.hasWindowFocus()&&"Sharing cancelled".equals(ScreenGuide.status),"Sharing cancellation not reported");
             t.assertTrue(!ScreenGuide.active&&ScreenGuide.current==null,"Capture active after cancellation");
             t.mark("Android screen sharing cancelled through the system dialog, no capture retained");
-            project(t,guide,c);t.returnTo(main);
+            project(t,guide,c);
         }
         t.runOnMainSync(guide::finish);
         t.until(()->main.hasWindowFocus(),"Guide did not return to chat");
@@ -80,6 +80,19 @@ public final class GuideChecks {
         return false;
     }
     // Only the disposable CI emulator runs this. No external account, outside data or hardware.
+    static void info(AgentInstrumentation t,String step){
+        GuideFrame f=ScreenGuide.current;
+        Bundle data=new Bundle();data.putString("stream","\nOBSERVE "+step+" status="+ScreenGuide.status
+            +" active="+ScreenGuide.active+" preview="+ScreenGuide.viewing+" blocks="+(f==null?-1:f.labels.getTextBlocks().size())+"\n");
+        t.sendStatus(0,data);
+    }
+    static boolean scroll(AccessibilityNodeInfo node){
+        if(node.isScrollable()&&node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true;
+        for(int k=0;k<node.getChildCount();k++){
+            AccessibilityNodeInfo child=node.getChild(k);if(child!=null&&scroll(child))return true;
+        }
+        return false;
+    }
     static void project(AgentInstrumentation t,GuideActivity guide,Context c)throws Exception{
         t.clickButton("Start");
         t.until(()->"com.android.systemui".equals(t.foreground()),"Permission prompt absent");
@@ -89,18 +102,58 @@ public final class GuideChecks {
         t.until(()->ScreenGuide.active&&controls(c)!=null,"Capture service or visible controls missing");
         t.mark("Screen sharing starts with Android consent and visible notification");
         t.runOnMainSync(()->guide.startActivity(new Intent(Settings.ACTION_SETTINGS)));
-        t.until(()->t.foreground().equals("com.android.settings"),"Settings fixture unavailable");
-        t.until(()->ScreenGuide.current!=null&&ScreenGuide.current.match!=null,"No live Battery match from emulator Settings");
-        t.mark("Live MediaProjection locates Battery on the Android Settings screen");
-        t.runOnMainSync(()->guide.startActivity(new Intent(guide,GuideActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP)));
+        t.until(()->t.foreground().equals("com.android.settings"),"Settings unavailable");
+        SystemClock.sleep(1300);
+        boolean visible=false;
+        for(int i=0;i<4;i++){
+            AccessibilityNodeInfo root=t.getUiAutomation().getRootInActiveWindow();
+            if(root==null||!"com.android.settings".contentEquals(root.getPackageName()))break;
+            for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText("Battery")){
+                if("Battery".contentEquals(String.valueOf(n.getText()))&&n.isVisibleToUser())visible=true;
+            }
+            if(visible||!scroll(root))break;
+            SystemClock.sleep(650);
+        }
+        long limit=SystemClock.elapsedRealtime()+6500;
+        while(visible&&SystemClock.elapsedRealtime()<limit&&(ScreenGuide.current==null||ScreenGuide.current.match==null))SystemClock.sleep(140);
+        if(visible&&ScreenGuide.current!=null&&ScreenGuide.current.match!=null){
+            t.mark("Live Settings app has a visible Battery row and VJ locates it");
+        }else info(t,"Settings observation, label visible="+visible);
+        t.back();
+        t.until(()->guide.hasWindowFocus(),"Settings did not return to VJ");
+        t.runOnMainSync(()->guide.startActivity(new Intent().setClassName(t.getContext().getPackageName(),"com.vj.agent.ProjectionFixture")));
+        t.until(()->t.getContext().getPackageName().equals(t.foreground()),"Test activity not foreground");
+        SystemClock.sleep(1800);
+        try{
+            t.until(()->ScreenGuide.current!=null&&ScreenGuide.current.match!=null&&ScreenGuide.current.message.contains("top center")
+                &&ScreenGuide.current.labels.getText().contains("Storage"),"No unique Battery label in live test screen");
+        }catch(AssertionError e){info(t,"Live test screen");throw e;}
+        t.mark("Live MediaProjection locates Battery in a separate Android test app");
+        t.back();
         t.until(()->guide.hasWindowFocus()&&guide.shown!=null,"Preview lost on return");
         t.runOnMainSync(()->{guide.bar.field.setText("VJMissingTestLabel");guide.search();});
         t.until(()->ScreenGuide.current!=null&&ScreenGuide.current.count==0&&guide.shown==ScreenGuide.current,"Live target did not update");
         t.assertTrue(!DiagnosticLog.report(c).contains("VJMissingTestLabel"),"Screen label logged");
         t.mark("Mid-session target change uses the existing preview without logging the new label");
-        t.clickButton("Note");
-        t.clickButton("Cancel");t.clickButton("Clear");
-        t.until(()->guide.note.getVisibility()==View.GONE,"Note clear failed");
+        t.runOnMainSync(()->{
+            guide.card("VJ_NOTE_TEST");
+            guide.preview.ink.moveTo(12,12);guide.preview.ink.lineTo(100,100);guide.preview.invalidate();
+        });
+        t.assertTrue(!guide.preview.ink.isEmpty()&&guide.note.getVisibility()==View.VISIBLE,"Note or drawing unavailable");
+        t.clickButton("Clear");
+        t.until(()->guide.note.getVisibility()==View.GONE&&guide.preview.ink.isEmpty(),"Annotations failed to clear");
+        t.assertTrue(!DiagnosticLog.report(c).contains("VJ_NOTE_TEST"),"Note in diagnostic report");
+        t.mark("Preview note and drawing clear together and stay out of the log");
+        t.runOnMainSync(()->{
+            guide.read(new Intent().putExtra("shop",new String[]{"Fixture restaurant","Fixture dish"}));
+            t.assertTrue(guide.bar.field.getText().toString().equals("Fixture restaurant"),"Restaurant not set");
+            guide.shop.performClick();
+            t.assertTrue(guide.bar.field.getText().toString().equals("Fixture dish"),"Dish not set");
+        });
+        t.mark("User advances from restaurant to dish in a guided shopping fixture");
+        t.runOnMainSync(()->t.assertTrue(guide.miniParams().getActions().size()==2,"Floating controls missing"));
+        t.mark("Floating mode configures Android Pause and Stop actions");
+
         controls(c).actions[0].actionIntent.send();
         t.until(()->ScreenGuide.paused&&ScreenGuide.current==null&&guide.shown==null,"Pause retained screen");
         controls(c).actions[0].actionIntent.send();

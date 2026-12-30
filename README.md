@@ -1,5 +1,9 @@
 # VJ Agent
 
+## VJ Guide for Android 14+
+
+**Current test build · 2.0 beta 2**. [See each feature, limitation and test boundary](docs/GUIDE.md). Use the Guide debug artifact only after its matching workflow passes. It has no Internet permission or registered accessibility service. Check the Android warning before installing and leave Play Protect enabled. The older build descriptions below are historical.
+
 An original native Android personal AI assistant prototype, designed for Android 8+ and initially for a Samsung Galaxy S25 Ultra. This project aims for broader multimodal assistance and user-directed phone automation, not a reproduction of any proprietary interface or model.
 
 ## Current prototype
@@ -52,9 +56,9 @@ See [capability roadmap](docs/CAPABILITIES.md). VJ can now attempt a bounded car
 Configure separate image and audio models on an OpenAI-compatible server that actually provides the relevant endpoints. Generate or edit images, transcribe an attached audio file after consent, and sample four frames of a video for visual analysis. The video contact sheet does not transmit audio or analyze every frame. Save an AI answer as editable DOCX, PDF, or plain text; save generated images as PNG. No paid provider is required by the app itself, but the selected server may incur charges. Mock-server tests do not establish real model quality.
 
 
-## Private installation (1.3)
+## Historical private build (1.3)
 
-Choose **VJ-Agent-tested-offline-debug** (the separate VJ Agent Private app, package `com.vj.agent.offline`) after the GitHub emulator job passes. Its merged app manifest removes INTERNET permission, so VJ cannot directly use online model, research, image or transcription endpoints. The standard build also now asks for each remote model request, with recent history and saved memory excluded unless specifically selected. No API key is persisted.
+Do not install the previous **VJ-Agent-tested-offline-debug** (the separate VJ Agent Private app, package `com.vj.agent.offline`) which was blocked on a phone. Its merged app manifest removes INTERNET permission, so VJ cannot directly use online model, research, image or transcription endpoints. The standard build also now asks for each remote model request, with recent history and saved memory excluded unless specifically selected. No API key is persisted.
 
 Both builds encrypt chat, preferences, model settings, reminders and pending cart results using AES-GCM and an Android Keystore key, disable backup and protect the app window against ordinary screen capture. Existing standard-app plaintext values are migrated to encrypted storage when read; a new private installation starts empty. Delete all local private data in VJ settings cancels saved reminders, clears local data and deletes the encryption key. User-exported files and data handled by other apps are outside VJ's control.
 

@@ -8,6 +8,6 @@
         <service android:name=".GuideTile" android:icon="@drawable/vj_tile" android:label="VJ Guide" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
         </service>
-        <activity android:name=".GuideActivity" android:exported="false"/>
+        <activity android:name=".GuideActivity" android:exported="false" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"/>
     </application>
 </manifest>
