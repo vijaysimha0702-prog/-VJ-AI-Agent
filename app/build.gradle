@@ -3,11 +3,12 @@ android {
     namespace 'com.vj.agent'
     compileSdk 36
     defaultConfig {
+        buildConfigField "boolean", "GUIDE", "false"
         applicationId 'com.vj.agent'
         minSdk 26
         targetSdk 34
-        versionCode 7
-        versionName '1.4.2'
+        versionCode 8
+        versionName '2.0.0-beta1'
         testInstrumentationRunner 'com.vj.agent.AgentInstrumentation'
     }
     flavorDimensions += 'engine'
@@ -15,11 +16,13 @@ android {
         base { dimension 'engine'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false'; buildConfigField 'boolean', 'CART_ENABLED', 'true' }
         nano { dimension 'engine'; minSdk 26; buildConfigField 'boolean', 'OFFLINE_ONLY', 'false'; buildConfigField 'boolean', 'CART_ENABLED', 'true' }
         offline { dimension 'engine'; minSdk 26; applicationIdSuffix '.offline'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'true' }
+        guide { dimension 'engine'; minSdk 34; applicationIdSuffix '.guide'; buildConfigField 'boolean', 'GUIDE', 'true'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'false' }
         starter { dimension 'engine'; minSdk 26; applicationIdSuffix '.starter'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'false' }
     }
     buildFeatures { buildConfig true }
     sourceSets {
         offline.java.srcDirs += 'src/nano/java'
+        guide.java.srcDirs += 'src/nano/java'
         starter.java.srcDirs += 'src/nano/java'
     }
     compileOptions {
@@ -30,5 +33,7 @@ android {
 dependencies {
     nanoImplementation 'com.google.mlkit:genai-prompt:1.0.0'
     offlineImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+    guideImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+    guideImplementation 'com.google.mlkit:text-recognition:16.0.1'
     starterImplementation 'com.google.mlkit:genai-prompt:1.0.0'
 }

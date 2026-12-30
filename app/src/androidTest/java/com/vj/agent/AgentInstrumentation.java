@@ -110,6 +110,17 @@ public class AgentInstrumentation extends Instrumentation {
             submit(main,"What time is it?");
             assertTrue(response(main).contains("•"),"Local time unavailable");
             mark("Help and time work without an AI provider");
+            assertTrue(Plan.parse("Open Camera then pay now")==null,"Unsafe partial plan accepted");
+            assertTrue(Plan.position(10,90,100,100).equals("bottom left"),"Screen region incorrect");
+            submit(main,"What time is it then open Camera");
+            clickButton("Start plan");
+            until(()->main.plan!=null,"Plan not started");
+            clickButton("Run step");until(()->main.plan.waiting,"Missing confirmation");
+            clickButton("Pause");until(()->main.plan.paused,"Pause failed");
+            clickButton("Resume");until(()->!main.plan.paused,"Resume failed");
+            clickButton("Done");until(()->main.plan.index==1,"Step failed");
+            clickButton("Stop");until(()->main.plan==null,"Stop failed");
+            mark("Reviewed plan, manual verification, pause, resume and stop");
             Intent search=capture(main,()->{main.input.setText("Search for Java");main.send.performClick();},"search");
             assertTrue(Intent.ACTION_VIEW.equals(search.getAction()) && search.getDataString().contains("q=Java"),"Wrong browser intent");
             mark("Web search creates correct browser intent");
@@ -240,10 +251,19 @@ public class AgentInstrumentation extends Instrumentation {
             if(!BuildConfig.CART_ENABLED){
                 PackageInfo info=c.getPackageManager().getPackageInfo(c.getPackageName(),PackageManager.GET_SERVICES|PackageManager.GET_PERMISSIONS);
                 assertTrue(info.services==null||Arrays.stream(info.services).noneMatch(x->x.name.endsWith("CartAccessibilityService")||Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(x.permission)),"Starter contains AccessibilityService");
-                assertTrue(info.requestedPermissions==null||!Arrays.asList(info.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO),"Starter requests microphone access");
+                if(BuildConfig.GUIDE){
+                    assertTrue(Arrays.asList(info.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO),"Voice permission missing");
+                    assertTrue(Arrays.stream(info.services).anyMatch(x->x.name.endsWith(".ScreenGuide")&&!x.exported),"Guide service absent or exported");
+                    Intent intent=capture(main,main::screenGuide,"screen guide");
+                    assertTrue(intent.getComponent().getClassName().endsWith(".GuideActivity"),"Guide screen missing");
+                    String recognized=(String)Class.forName("com.vj.agent.ScreenGuide").getMethod("checkRecognition").invoke(null);
+                    assertTrue(recognized.toLowerCase(Locale.ROOT).contains("settings"),"Offline recognition fixture failed");
+                    mark("Bundled offline OCR reads Settings from a generated screen image");
+                    mark("Guide voice permission, internal screen service and launch intent");
+                }else assertTrue(info.requestedPermissions==null||!Arrays.asList(info.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO),"Starter requests microphone access");
                 submit(main,"Open Zomato and search for restaurant Test restaurant and add Test item to cart");
                 assertTrue(response(main).contains("not included"),"Starter exposes automation");
-                mark("Starter package omits accessibility service and microphone permission, blocks cart commands");
+                mark("Accessibility service absent and automated cart blocked");
             }
             if(BuildConfig.OFFLINE_ONLY){
                 assertTrue(c.checkSelfPermission(Manifest.permission.INTERNET)==PackageManager.PERMISSION_DENIED,"Offline APK has internet permission");

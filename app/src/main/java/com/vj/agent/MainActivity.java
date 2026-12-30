@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
                 if(tts!=null){tts.stop();tts.shutdown();tts=null;}localTtsReady=false;
                 ReminderStore.clear(this);getPreferences(0).edit().clear().commit();
                 getSharedPreferences("cart_result",0).edit().clear().commit();
-                DiagnosticLog.setEnabled(this,false);pendingReport=null;diagnosticRun="";boolean ok=PrivateStore.clear(this);history=new JSONArray();lastReply="";lastImage=null;clearAttachment();speak=false;remote=new RemoteAi("","","");imageModel="";audioModel="";input.setText("");messages.removeAllViews();checkModel(false);
+                plan=null;renderPlan();if(BuildConfig.GUIDE)stopService(new Intent().setClassName(this,"com.vj.agent.ScreenGuide"));DiagnosticLog.setEnabled(this,false);pendingReport=null;diagnosticRun="";boolean ok=PrivateStore.clear(this);history=new JSONArray();lastReply="";lastImage=null;clearAttachment();speak=false;remote=new RemoteAi("","","");imageModel="";audioModel="";input.setText("");messages.removeAllViews();checkModel(false);
                 Toast.makeText(this,ok?"Local VJ data deleted":"Could not verify all storage was cleared. Use Android Settings > Apps > VJ > Clear data.",Toast.LENGTH_LONG).show();
             }).show();
     }
@@ -112,19 +112,59 @@ public class MainActivity extends Activity {
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     TextView tv(String text,float size,int color){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(d(2),1f);return t;}
     TextView pill(String text, int bg,int fg,Runnable r){TextView t=tv(text,14,fg);t.setTypeface(null,Typeface.BOLD);t.setGravity(Gravity.CENTER);t.setPadding(d(14),d(11),d(14),d(11));t.setBackground(shape(bg,14,0));t.setOnClickListener(v->r.run());t.setFocusable(true);return t;}
+    Plan plan;
+    LinearLayout planBar;
+    String speechLocale="en-IN";
+    void screenGuide(){
+        if(BuildConfig.GUIDE)startActivity(new Intent().setClassName(this,"com.vj.agent.GuideActivity"));
+    }
+    void language(){
+        String[] codes={"en-IN","te-IN","hi-IN"};
+        new AlertDialog.Builder(this).setTitle("On-device speech language").setItems(new String[]{"English","తెలుగు","हिन्दी"},(dialog,index)->{
+            speechLocale=codes[index];voice();
+        }).show();
+    }
+    void renderPlan(){
+        planBar.removeAllViews();
+        if(plan==null)return;
+        TextView label=tv((plan.paused?"Paused  ":"Step ")+(plan.index+1)+" / "+plan.steps.size()+"   "+plan.current(),15,TEXT);
+        planBar.addView(label);LinearLayout buttons=new LinearLayout(this);planBar.addView(buttons);
+        if(!plan.paused){
+            if(plan.waiting){
+                buttons.addView(pill("Done",GREEN,BG,()->{
+                    diagnostic("USER_CONFIRMED","step");
+                    if(plan.confirm()){plan=null;append("You confirmed all steps.",false);}renderPlan();
+                }));
+                buttons.addView(pill("Retry",PANEL,TEXT,()->{plan.waiting=false;renderPlan();}));
+            }else buttons.addView(pill("Run step",GREEN,BG,()->{
+                Commands.Tool task=Commands.parse(plan.current(),ZonedDateTime.now());
+                if(task==null||task.type().equals("error")){append("Step unavailable. Stop and revise the plan.",false);return;}
+                plan.waiting=true;renderPlan();handle(task);
+            }));
+        }
+        buttons.addView(pill(plan.paused?"Resume":"Pause",PANEL,TEXT,()->{plan.paused=!plan.paused;diagnostic(plan.paused?"PAUSED":"RESUMED","plan");renderPlan();}));
+        buttons.addView(pill("Stop",PANEL,0xffffa797,()->{plan=null;diagnostic("STOPPED","plan");renderPlan();}));
+    }
     void buildUI(){
         root=column();root.setBackgroundColor(BG);root.setPadding(d(16),d(10),d(16),d(10));setContentView(root);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
         TextView logo=tv("VJ",22,BG);logo.setTypeface(null,Typeface.BOLD);logo.setGravity(Gravity.CENTER);logo.setBackground(shape(GREEN,16,0));header.addView(logo,new LinearLayout.LayoutParams(d(52),d(52)));
-        LinearLayout names=column();names.setPadding(d(12),0,d(4),0);TextView title=tv(BuildConfig.CART_ENABLED?(BuildConfig.OFFLINE_ONLY?"VJ Agent Private":"VJ Agent"):"VJ Private Starter",23,TEXT);title.setTypeface(null,Typeface.BOLD);names.addView(title);
+        LinearLayout names=column();names.setPadding(d(12),0,d(4),0);TextView title=tv(BuildConfig.GUIDE?"VJ Guide":BuildConfig.CART_ENABLED?(BuildConfig.OFFLINE_ONLY?"VJ Agent Private":"VJ Agent"):"VJ Private Starter",23,TEXT);title.setTypeface(null,Typeface.BOLD);names.addView(title);
         status=tv("Checking on-device AI…",12,DIM);names.addView(status);header.addView(names,new LinearLayout.LayoutParams(0,-2,1));
         header.addView(pill("Logs",PANEL,GREEN,this::diagnosticsMenu));header.addView(pill("•••",PANEL,TEXT,this::settings));root.addView(header);
         modelChip=pill("AI status / setup",PANEL,GREEN,()->checkModel(true));LinearLayout.LayoutParams mcp=new LinearLayout.LayoutParams(-1,-2);mcp.topMargin=d(13);root.addView(modelChip,mcp);
+        if(BuildConfig.GUIDE){
+            LinearLayout tools=new LinearLayout(this);
+            tools.addView(pill("Screen guide",PANEL,GREEN,this::screenGuide));
+            tools.addView(pill("Voice language",PANEL,TEXT,this::language));root.addView(tools);
+        }
+        planBar=column();root.addView(planBar);
         scroll=new ScrollView(this);scroll.setFillViewport(true);messages=column();messages.setPadding(0,d(14),0,d(14));scroll.addView(messages);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         if(history.length()==0){
             TextView eyebrow=tv("YOUR PERSONAL ASSISTANT",11,GREEN);eyebrow.setTypeface(null,Typeface.BOLD);messages.addView(eyebrow);
             TextView welcome=tv("Hello, I’m VJ.",31,TEXT);welcome.setTypeface(null,Typeface.BOLD);messages.addView(welcome);
             TextView subtitle=tv("Ask a question, open an app, search the web or set a reminder.",16,DIM);subtitle.setPadding(0,d(8),0,d(20));messages.addView(subtitle);
+            if(BuildConfig.GUIDE)addExample("Try a two-step task","What time is it then open Camera");
             if(BuildConfig.CART_ENABLED)addExample("Zomato cart assistant","Zomato cart");else addExample("Open Zomato","Open Zomato");addExample("Open camera","Open Camera");addExample("Set a 5-minute timer","Timer for 5 minutes");addExample("Remind me","Remind me to fill my timesheet");addExample("Search the web","Search for Java interview questions");
         }else for(int i=0;i<history.length();i++){JSONObject o=history.optJSONObject(i);if(o!=null)bubble(o.optString("text"),o.optBoolean("user"));}
         TextView privacy=tv(BuildConfig.OFFLINE_ONLY?"Private build • No VJ internet permission":"Private by default • Ask before sending",11,DIM);privacy.setGravity(Gravity.CENTER);root.addView(privacy);
@@ -172,7 +212,7 @@ public class MainActivity extends Activity {
     }
     void voice(){
         if(busy){diagnostic("BLOCKED","busy");return;}beginDiagnostic("voice");
-        if(!BuildConfig.CART_ENABLED){diagnostic("BLOCKED","starter_no_microphone");append("The private starter does not have microphone permission. Type your request.",false);return;}
+        if(!BuildConfig.GUIDE&&!BuildConfig.CART_ENABLED){diagnostic("BLOCKED","starter_no_microphone");append("The private starter does not have microphone permission. Type your request.",false);return;}
         if(Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
                 diagnostic("PERMISSION_REQUEST","system_dialog");requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},61);return;
@@ -189,7 +229,7 @@ public class MainActivity extends Activity {
         try{startActivityForResult(i,40);}catch(ActivityNotFoundException e){diagnosticError(e);append("Voice recognition isn't installed. You can type your request.",false);}
     }
     void startPrivateVoice(){
-        if(!BuildConfig.CART_ENABLED||Build.VERSION.SDK_INT<31)return;
+        if((!BuildConfig.GUIDE&&!BuildConfig.CART_ENABLED)||Build.VERSION.SDK_INT<31)return;
         try{
             if(localRecognizer!=null)localRecognizer.destroy();
             localRecognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
@@ -204,7 +244,7 @@ public class MainActivity extends Activity {
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int type,Bundle b){}
             });
-            localRecognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
+            localRecognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,speechLocale).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
         }catch(Exception e){diagnosticError(e);stopPrivateVoice();Toast.makeText(this,"On-device voice unavailable",0).show();}
     }
     void stopPrivateVoice(){if(localRecognizer!=null){localRecognizer.destroy();localRecognizer=null;}checkModel(false);}
@@ -294,6 +334,15 @@ public class MainActivity extends Activity {
     }
     void submitInput(){
         if(busy){diagnostic("BLOCKED","busy");return;}String s=input.getText().toString().trim();if(s.isEmpty()){beginDiagnostic("composer");diagnostic("REJECTED","empty");return;}if(s.length()>4000){beginDiagnostic("composer");diagnostic("REJECTED","length_limit");Toast.makeText(this,"Please shorten your message",0).show();return;}
+        if(attachmentName.isEmpty()&&(s.toLowerCase(Locale.ROOT).contains(" then ")||s.contains(";"))){
+            Plan candidate=Plan.parse(s);
+            if(candidate!=null){
+                if(plan!=null){Toast.makeText(this,"Stop the active plan before starting another",0).show();return;}
+                new AlertDialog.Builder(this).setTitle("Review steps").setMessage(String.join("\n",candidate.steps)+"\n\nRun each step yourself and tap Done only after checking the result. Stop cancels remaining steps.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Start plan",(dialog,which)->{beginDiagnostic("plan");input.setText("");plan=candidate;renderPlan();}).show();return;
+            }
+            if(!s.toLowerCase(Locale.ROOT).contains("zomato")){append("I could not match every step. Try two to six phone commands separated by ‘then’. No steps ran.",false);return;}
+        }
         String lower=s.toLowerCase(Locale.ROOT);
         String category=lower.contains("zomato")&&lower.matches(".*(cart|search|select|pick|add|order).*")?"cart":lower.startsWith("research ")?"research":lower.startsWith("generate image")||lower.startsWith("edit image")?"image":lower.startsWith("remember that ")||lower.contains("my preferences")?"memory":attachmentAudio!=null?"audio":!attachmentName.isEmpty()?"attachment":"chat_or_tool";
         beginDiagnostic(category);
