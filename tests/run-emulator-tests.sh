@@ -12,6 +12,9 @@ if [[ "$FLAVOR" == guide && "${2:-}" == personal ]]; then
     bash tests/test-guide-local.sh
     adb shell am force-stop "$PACKAGE"
     adb install -r app/build/outputs/apk/androidTest/guide/personal/app-guide-personal-androidTest.apk
+elif [[ "$FLAVOR" == offline && "${2:-}" == personal ]]; then
+    adb install -r app/build/outputs/apk/offline/release/app-offline-release.apk
+    adb install -r app/build/outputs/apk/androidTest/offline/release/app-offline-release-androidTest.apk
 else
     adb install -r "app/build/outputs/apk/$FLAVOR/debug/app-$FLAVOR-debug.apk"
     adb install -r "app/build/outputs/apk/androidTest/$FLAVOR/debug/app-$FLAVOR-debug-androidTest.apk"
@@ -25,4 +28,9 @@ grep -q 'VJ_TESTS_PASSED' "android-test-output-$FLAVOR.txt"
 ! grep -q 'VJ_TESTS_FAILED' "android-test-output-$FLAVOR.txt"
 if [[ "$FLAVOR" == guide && -n "${GITHUB_ACTIONS:-}" ]]; then
   grep -q "Live MediaProjection locates Battery" android-test-output-guide.txt
+fi
+
+if [[ "$FLAVOR" == offline && "${2:-}" == personal ]]; then
+    grep -q "Android test menu uses real text entry" android-test-output-offline.txt
+    grep -q "Simulated final voice result opens actual Android Wi-Fi settings" android-test-output-offline.txt
 fi

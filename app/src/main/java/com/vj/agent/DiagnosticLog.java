@@ -102,6 +102,8 @@ final class DiagnosticLog {
         if(msg.startsWith("ADD was attempted"))return "cart_change_unverified";
         if(msg.startsWith("Item appears"))return "already_in_cart";
         if(msg.startsWith("Could not identify")||msg.startsWith("Restaurant search field"))return "search_unavailable";
+        if(msg.startsWith("Menu search field"))return "dish_search_unavailable";
+        if(msg.startsWith("Device locked"))return "locked_device";
         if(msg.startsWith("The app did not accept"))return "action_rejected";
         if(msg.startsWith("Action limit"))return "action_limit";
         if(msg.startsWith("Could not show"))return "overlay_unavailable";

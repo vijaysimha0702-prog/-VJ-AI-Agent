@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
                 if(tts!=null){tts.stop();tts.shutdown();tts=null;}localTtsReady=false;
                 ReminderStore.clear(this);getPreferences(0).edit().clear().commit();
                 getSharedPreferences("cart_result",0).edit().clear().commit();
-                speechLocale="en-IN";lastDraft="";if(BuildConfig.GUIDE)applyAnswerTheme("paper");plan=null;renderPlan();if(BuildConfig.GUIDE)stopService(new Intent().setClassName(this,"com.vj.agent.ScreenGuide"));DiagnosticLog.setEnabled(this,false);pendingReport=null;diagnosticRun="";boolean ok=PrivateStore.clear(this);ScreenPrivacy.refresh(this);history=new JSONArray();lastReply="";lastImage=null;clearAttachment();speak=false;remote=new RemoteAi("","","");imageModel="";audioModel="";input.setText("");messages.removeAllViews();if(BuildConfig.GUIDE)welcomeGuide();checkModel(false);
+                setupRequest=null;speechLocale="en-IN";lastDraft="";if(BuildConfig.GUIDE)applyAnswerTheme("paper");plan=null;renderPlan();if(BuildConfig.GUIDE)stopService(new Intent().setClassName(this,"com.vj.agent.ScreenGuide"));DiagnosticLog.setEnabled(this,false);pendingReport=null;diagnosticRun="";boolean ok=PrivateStore.clear(this);ScreenPrivacy.refresh(this);history=new JSONArray();lastReply="";lastImage=null;clearAttachment();speak=false;remote=new RemoteAi("","","");imageModel="";audioModel="";input.setText("");messages.removeAllViews();if(BuildConfig.GUIDE)welcomeGuide();checkModel(false);
                 Toast.makeText(this,ok?"Local VJ data deleted":"Could not verify all storage was cleared. Use Android Settings > Apps > VJ > Clear data.",Toast.LENGTH_LONG).show();
             }).show();
     }
@@ -249,7 +249,7 @@ public class MainActivity extends Activity {
     final int ink=0xff101b29;
     void guideMenu(){
         String[] entries={"Voice language","Custom instructions","Answer colors","Check on-device AI",
-            "Reminders","Attach a file","Use camera","Clear attachment","Test logs & feedback","Add Quick Settings tile","Settings"};
+            "Reminders","Attach a file","Use camera","Clear attachment","Test logs & feedback","Add Quick Settings tile","Settings","Voice navigation"};
         boolean canToggle=ScreenPrivacy.adjustable();
         if(canToggle){
             String[] choices=new String[entries.length+1];
@@ -279,6 +279,7 @@ public class MainActivity extends Activity {
                         }catch(RuntimeException failure){diagnosticError(failure);Toast.makeText(this,"Add VJ from the Quick Settings editor.",1).show();}
                     }
                 }
+                case 11 -> voiceNavigation();
                 default -> settings();
             }
         }).show();
@@ -346,7 +347,8 @@ public class MainActivity extends Activity {
         guideExample("Find a control on screen","Point to Settings");
         guideExample("Run a two-step task","What time is it then open Camera");
         guideExample("Set a reminder","Remind me in 10 minutes to fill my timesheet");
-        guideExample("Find food on Zomato","Zomato cart");
+        guideExample("Voice navigation","Voice navigation");
+        guideExample("Zomato · guided search","Zomato cart");
         guideExample("Open Wi-Fi settings","Open Wi-Fi settings");
         TextView note=tv("VJ stays offline. Apps you open can use the internet.",13,0xff304e65);
         note.setPadding(d(12),d(10),d(12),0);messages.addView(note);
@@ -376,8 +378,15 @@ public class MainActivity extends Activity {
             TextView welcome=tv("Hello, I’m VJ.",31,TEXT);welcome.setTypeface(null,Typeface.BOLD);messages.addView(welcome);
             TextView subtitle=tv("Ask a question, open an app, search the web or set a reminder.",16,DIM);subtitle.setPadding(0,d(8),0,d(20));messages.addView(subtitle);
             if(BuildConfig.GUIDE)addExample("Try a two-step task","What time is it then open Camera");
-            if(BuildConfig.CART_ENABLED)addExample("Zomato cart assistant","Zomato cart");else addExample("Open Zomato","Open Zomato");addExample("Open camera","Open Camera");addExample("Set a 5-minute timer","Timer for 5 minutes");addExample("Remind me","Remind me to fill my timesheet");addExample("Search the web","Search for Java interview questions");
+            if(!BuildConfig.CART_ENABLED)addExample("Open Zomato","Open Zomato");addExample("Open camera","Open Camera");addExample("Set a 5-minute timer","Timer for 5 minutes");addExample("Remind me","Remind me to fill my timesheet");addExample("Search the web","Search for Java interview questions");
         }else for(int i=0;i<history.length();i++){JSONObject o=history.optJSONObject(i);if(o!=null)bubble(o.optString("text"),o.optBoolean("user"));}
+        if(BuildConfig.CART_ENABLED){
+            LinearLayout controls=new LinearLayout(this);
+            TextView cart=pill("Zomato cart",PANEL,GREEN,()->{beginDiagnostic("cart");cartDialog(null);});
+            TextView voiceNav=pill("Voice navigation",PANEL,TEXT,this::voiceNavigation);
+            controls.addView(cart,new LinearLayout.LayoutParams(0,-2,1));
+            controls.addView(voiceNav,new LinearLayout.LayoutParams(0,-2,1));root.addView(controls);
+        }
         TextView privacy=tv(BuildConfig.OFFLINE_ONLY?"Private build • No VJ internet permission":"Private by default • Ask before sending",11,DIM);privacy.setGravity(Gravity.CENTER);root.addView(privacy);
         LinearLayout attachRow=new LinearLayout(this);attachRow.setGravity(Gravity.CENTER_VERTICAL);attachRow.addView(pill("Attach",PANEL,GREEN,this::attach));attachRow.addView(pill("Camera",PANEL,GREEN,this::camera));attachmentLabel=tv("",12,DIM);attachmentLabel.setPadding(d(8),0,0,0);attachRow.addView(attachmentLabel,new LinearLayout.LayoutParams(0,-2,1));attachRow.addView(pill("Clear",PANEL,DIM,()->clearAttachment()));root.addView(attachRow);
         LinearLayout composer=new LinearLayout(this);composer.setGravity(Gravity.CENTER_VERTICAL);composer.setPadding(d(5),d(4),d(5),d(4));composer.setBackground(shape(PANEL,20,STROKE));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=d(8);root.addView(composer,cp);
@@ -402,7 +411,16 @@ public class MainActivity extends Activity {
     }
     void settings(){
         String[] options={"Show reminders","Check / download AI model",speak?"Turn voice replies off":"Turn voice replies on","Clear chat","Connect AI model","Save last response as text","About privacy","Media model settings","Save last generated image","Export last response as Word","Export last response as PDF","Delete all local private data","Local test diagnostics"};
-        ScreenPrivacy.dialog(this).setTitle("VJ settings").setItems(options,(a,i)->{if(i!=12&&i!=11)beginDiagnostic(switch(i){
+        boolean extra=ScreenPrivacy.adjustable()&&!BuildConfig.GUIDE;
+        if(extra){
+            String[] more=new String[options.length+2];
+            more[0]=ScreenPrivacy.action(this);more[1]="Voice language";
+            System.arraycopy(options,0,more,2,options.length);options=more;
+        }
+        ScreenPrivacy.dialog(this).setTitle("VJ settings").setItems(options,(a,index)->{
+            if(extra&&index==0){ScreenPrivacy.toggle(this);return;}
+            if(extra&&index==1){language();return;}
+            int i=extra?index-2:index;if(i!=12&&i!=11)beginDiagnostic(switch(i){
             case 0->"reminder_list";case 1->"model_setup";case 2->"speech_output";case 3->"history_clear";
             case 4->"provider_setup";case 5->"export_text";case 6->"privacy";case 7->"media_setup";
             case 8->"export_image";case 9->"export_word";case 10->"export_pdf";default->"settings";});switch(i){
@@ -452,8 +470,18 @@ public class MainActivity extends Activity {
                 public void onRmsChanged(float v){}
                 public void onBufferReceived(byte[] v){}
                 public void onEndOfSpeech(){if(session!=voiceSession)return;status.setText("Processing on device…");}
-                public void onError(int code){if(session!=voiceSession)return;diagnostic("ERROR","recognizer_"+code);input.setText(lastVoiceDraft);stopPrivateVoice();Toast.makeText(MainActivity.this,"On-device recognition unavailable; type instead",0).show();}
-                public void onResults(Bundle b){if(session!=voiceSession)return;diagnostic("RESULT","transcript_not_recorded");ArrayList<String> list=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(list!=null&&!list.isEmpty()){input.setText(list.get(0));input.setSelection(input.length());}stopPrivateVoice();}
+                public void onError(int code){
+                    if(session!=voiceSession)return;
+                    diagnostic("ERROR","recognizer_"+code);input.setText(lastVoiceDraft);stopPrivateVoice();
+                    String message=switch(code){
+                        case SpeechRecognizer.ERROR_NO_MATCH,SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No command heard. Tap the mic and try again.";
+                        case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "Offline speech isn't ready for "+speechLocale+". Check your offline language pack or choose Voice language.";
+                        case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone access to speak commands.";
+                        case SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microphone busy. Pause other voice apps and try again.";
+                        default -> "Local speech recognition failed ("+code+"). Type the command or check your offline speech language.";
+                    };append(message,false);
+                }
+                public void onResults(Bundle b){acceptVoice(session,b);}
                 public void onPartialResults(Bundle b){
                     if(session!=voiceSession)return;
                     ArrayList<String> list=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -463,6 +491,47 @@ public class MainActivity extends Activity {
             });
             localRecognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,speechLocale).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
         }catch(Exception e){diagnosticError(e);stopPrivateVoice();Toast.makeText(this,"On-device voice unavailable",0).show();}
+    }
+    // Only a final foreground result of the current one-shot mic session can navigate.
+    // Partial speech, attachments, drafts, online requests and account actions stay for review.
+    void acceptVoice(int session,Bundle b){
+        if(session!=voiceSession||destroyed)return;
+        String draft=lastVoiceDraft;
+        ArrayList<String> words=b==null?null:b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        String heard=words==null||words.isEmpty()||words.get(0)==null?"":words.get(0).trim();
+        stopPrivateVoice();
+        if(heard.isEmpty()||!hasWindowFocus()){
+            input.setText(draft);diagnostic("REJECTED",heard.isEmpty()?"empty_voice":"lost_focus");return;
+        }
+        String text=draft.isBlank()?heard:draft+" "+heard;
+        input.setText(text);input.setSelection(input.length());
+        if(!draft.isBlank()||!attachmentName.isEmpty()||busy||plan!=null||!Commands.voiceRoute(heard)){
+            diagnostic("DRAFT","voice_review");Toast.makeText(this,"Review your message and tap Send",Toast.LENGTH_SHORT).show();return;
+        }
+        diagnostic("ROUTED","voice_command");submitInput();
+    }
+    void voiceNavigation(){
+        beginDiagnostic("voice_navigation");
+        String name="com.google.android.apps.accessibility.voiceaccess";
+        Intent installed=getPackageManager().getLaunchIntentForPackage(name);
+        String cart=BuildConfig.CART_ENABLED
+            ?"For one dish, tap VJ’s mic and say “Zomato, add Chicken Biryani from Paradise to cart.” Check both names, then confirm. The optional VJ Cart Assistant only works in Zomato."
+            :"This edition can highlight labels. For hands-free taps in other apps, use Android Voice Access.";
+        ScreenPrivacy.dialog(this).setTitle("Voice navigation")
+            .setMessage("Tap VJ’s mic once and say “Open Wi-Fi settings” or “Open Zomato”. VJ stops listening after one command.\n\n"+cart+
+              "\n\nGoogle Voice Access is a separate app with its own microphone and Accessibility access. Start its shortcut, then say “Show numbers”, “Tap 5” (use the number on screen), “Scroll down” or “Go back”. Say “Stop listening” to pause it. Check the item before choosing Add.")
+            .setNegativeButton("Close",null)
+            .setNeutralButton("Accessibility", (d,w)->openAccessibility())
+            .setPositiveButton(installed==null?"Play Store":"Open Voice Access",(d,w)->{
+                try{
+                    startActivity(installed!=null?installed:new Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/apps/details?id="+name)).setPackage("com.android.vending"));
+                    diagnostic("HANDOFF",installed!=null?"voice_access":"voice_access_store");
+                }catch(ActivityNotFoundException e){diagnosticError(e);append("Look for Voice Access by Google in the Play Store.",false);}
+            }).show();
+    }
+    void openAccessibility(){
+        try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+        catch(ActivityNotFoundException e){diagnosticError(e);append("Open Accessibility in Android Settings.",false);}
     }
     String lastVoiceDraft="";
     void stopPrivateVoice(){closeMic();checkModel(false);}
@@ -559,6 +628,10 @@ public class MainActivity extends Activity {
     void submitInput(){
         if(busy){diagnostic("BLOCKED","busy");return;}String s=input.getText().toString().trim();if(s.isEmpty()){beginDiagnostic("composer");diagnostic("REJECTED","empty");return;}if(s.length()>4000){beginDiagnostic("composer");diagnostic("REJECTED","length_limit");Toast.makeText(this,"Please shorten your message",0).show();return;}
         if(localRecognizer!=null)closeMic();
+        if(attachmentName.isEmpty()&&Commands.voiceHelp(s)){input.setText("");voiceNavigation();return;}
+        if(attachmentName.isEmpty()&&CartWorkflow.isCart(s)){
+            beginDiagnostic("cart");input.setText("");cartDialog(CartWorkflow.parse(s));return;
+        }
         if(guideCommand(s))return;
         if(attachmentName.isEmpty()&&Plan.multiple(s)&&CartWorkflow.parse(s)==null){
             Plan candidate=Plan.parse(s);
@@ -588,7 +661,7 @@ public class MainActivity extends Activity {
         }
         if(name.isEmpty()&&s.equalsIgnoreCase("forget my preferences")){privateRemove("memory");diagnostic("REMOVED","preference");append("Saved preferences removed.",false);return;}
         if(name.isEmpty()&&s.equalsIgnoreCase("show my preferences")){String memory=privateRead("memory","");diagnostic("READ","preferences");append(memory.isEmpty()?"No saved preferences.":memory,false);return;}
-        if(name.isEmpty()&&s.toLowerCase(Locale.ROOT).contains("zomato")&&s.toLowerCase(Locale.ROOT).matches(".*(cart|search|select|pick|add|order).*")){cartDialog(CartWorkflow.parse(s));return;}
+        if(name.isEmpty()&&CartWorkflow.isCart(s)){cartDialog(CartWorkflow.parse(s));return;}
         if(name.isEmpty()&&s.toLowerCase(Locale.ROOT).startsWith("research ")){
             String topic=s.substring(9).trim();if(BuildConfig.OFFLINE_ONLY){diagnostic("BLOCKED","offline_direct_research");append("Private build keeps direct network requests disabled. You can explicitly open the topic in your browser using Search.",false);return;}
             ScreenPrivacy.dialog(this).setTitle("Research on Wikipedia?").setMessage("Search topic: "+topic+"\nVJ retrieves linked encyclopedia articles from Wikipedia; this is not comprehensive web research.")
@@ -679,8 +752,13 @@ public class MainActivity extends Activity {
         }catch(Throwable e){runOnUiThread(()->{if(!destroyed&&request==generation){activeGeneration=null;lastDraft="";diagnosticError(e);done();append("AI couldn't answer: "+shortError(e)+". Check your model connection or retry.",false);}});}});
     }
     void done(){busy=false;send.setEnabled(true);send.setText(bar==null?"Send":"↑");status.setText(remote.ready()?"Configured model • "+remote.model:"Gemini Nano • On device");}
+    CartWorkflow.Request setupRequest;
     @Override protected void onResume(){
         super.onResume();
+        if(setupRequest!=null){
+            CartWorkflow.Request r=setupRequest;setupRequest=null;
+            if(BuildConfig.CART_ENABLED)cartDialog(r);
+        }
         String message=PrivateStore.migrate(this,getSharedPreferences("cart_result",0),"message","cart_result","");
         if(!message.isEmpty()&&messages!=null){PrivateStore.remove(this,"cart_result");append(message,false);}
     }
@@ -713,9 +791,14 @@ public class MainActivity extends Activity {
         TextView info=tv("VJ will search Zomato, select the exact restaurant and menu item, and attempt to add one item. It stops for checkout, payment, uncertain results or customization. VJ screen inspection stays on the device. Zomato itself receives your restaurant and item searches as part of normal use.",13,DIM);layout.addView(info);
         EditText restaurant=new EditText(this);restaurant.setHint("Exact restaurant name");restaurant.setSingleLine(true);layout.addView(restaurant);
         EditText item=new EditText(this);item.setHint("Exact menu item");item.setSingleLine(true);layout.addView(item);
+        for(EditText f:new EditText[]{item,restaurant}){f.setSaveEnabled(false);f.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);}
+        boolean available=CartAccessibilityService.connected!=null;
+        layout.addView(tv(available?"VJ Cart Assistant connected • 90 s limit":"Requires optional VJ Cart Assistant access. Keep Play Protect on. If Android blocks it, stop.",13,available?GREEN:DIM));
         if(suggested!=null){restaurant.setText(suggested.restaurant());item.setText(suggested.item());}
-        ScreenPrivacy.dialog(this).setTitle("Zomato cart assistant").setView(layout).setNegativeButton("Cancel",(a,b)->diagnostic("CANCELLED","cart_confirmation")).setPositiveButton("Find and add one",(a,b)->{
-            try{CartWorkflow.Request r=new CartWorkflow.Request(restaurant.getText().toString(),item.getText().toString());startCart(r);}
+        ScreenPrivacy.dialog(this).setTitle("Review Zomato cart").setView(layout).setNegativeButton("Cancel",(a,b)->diagnostic("CANCELLED","cart_confirmation")).setPositiveButton(available?"Find and add one":"Check setup",(a,b)->{
+            try{CartWorkflow.Request r=new CartWorkflow.Request(restaurant.getText().toString(),item.getText().toString());
+                if(!available&&CartAccessibilityService.connected!=null){cartDialog(r);return;}
+                startCart(r);}
             catch(IllegalArgumentException e){diagnosticError(e);append(e.getMessage(),false);}
         }).show();
     }
@@ -725,8 +808,8 @@ public class MainActivity extends Activity {
         if(launch==null){diagnostic("UNAVAILABLE","zomato_not_installed");append("Zomato isn't installed.",false);return;}
         CartAccessibilityService service=CartAccessibilityService.connected;
         if(service==null){diagnostic("UNAVAILABLE","accessibility_not_enabled");ScreenPrivacy.dialog(this).setTitle("Enable VJ Cart Assistant?")
-            .setMessage("Android accessibility access is needed to read and act on visible Zomato controls. VJ only runs during an explicit cart task, shows a Stop control, and never pays or places an order. Enable the service in Android settings, then return and start the task again.")
-            .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))).show();return;}
+            .setMessage("Android Accessibility is powerful and can read and operate screen controls. VJ checks visible Zomato controls only during a confirmed cart task, shows Pause and Stop, and never checks out. It does not record the screen or send logs. If you agree, select VJ Cart Assistant under Installed apps in Accessibility, then return to review again. If Android blocks access, leave it off.")
+            .setNegativeButton("Cancel",(cancelDialog,cancelIndex)->diagnostic("CANCELLED","dialog")).setPositiveButton("Open settings",(a,b)->{setupRequest=r;openAccessibility();}).show();return;}
         if(service.begin(r,diagnosticRun)){try{startActivity(launch);diagnostic("HANDOFF","zomato");append("Cart task started: "+r.restaurant()+" • "+r.item()+". You can stop VJ on the screen at any time.",false);}catch(Exception e){diagnosticError(e);append("Could not open Zomato.",false);service.onInterrupt();}}
     }
     void handle(Commands.Tool t){
@@ -772,7 +855,13 @@ public class MainActivity extends Activity {
     }
     void launch(Intent i,String result){try{startActivity(i);diagnostic("HANDOFF","external_app_launched_not_completion");append(result,false);}catch(Exception e){diagnosticError(e);failedStep();append("No compatible installed app could handle this action.",false);}}
     void openApp(String q){
-        String s=q.toLowerCase(Locale.ROOT).trim();PackageManager pm=getPackageManager();Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        String s=q.toLowerCase(Locale.ROOT).trim();PackageManager pm=getPackageManager();
+        if(s.equals("zomato")||s.equals(CartWorkflow.TARGET)){
+            Intent target=pm.getLaunchIntentForPackage(CartWorkflow.TARGET);
+            if(target!=null){launch(target,"Opened Zomato. To find a dish, ask VJ for a Zomato cart task.");return;}
+            diagnostic("UNAVAILABLE","zomato_not_installed");failedStep();append("Zomato isn't installed.",false);return;
+        }
+        Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> all=pm.queryIntentActivities(i,0);ArrayList<ResolveInfo> exact=new ArrayList<>(), partial=new ArrayList<>();for(ResolveInfo r:all){
             if(r.activityInfo.packageName.equals(getPackageName()))continue;String label=r.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
             if(label.equals(s)||r.activityInfo.packageName.equalsIgnoreCase(s))exact.add(r);else if(label.contains(s))partial.add(r);

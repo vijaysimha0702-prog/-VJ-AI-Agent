@@ -47,3 +47,18 @@ When screenshots are enabled, a device recording or screen share can also show V
 Use the GitHub Actions run corresponding to the exact commit. The **Test guide** job builds and installs the APK on an Android 14 emulator. The instrumentation distinguishes actual foreground transitions and scheduled alarms, intercepted intents, synthetic OCR fixtures, simulated permission results, and a fake on-device model. CI screen sharing uses only the empty emulator with no accounts. The local JVM cart workflow suite uses synthetic screens. No test places a real order.
 
 A physical Samsung device is required to verify vendor permissions, model readiness, dictation quality, shortcuts, Play Protect acceptance and compatibility with installed third-party applications. Leave Play Protect enabled. Stop installation if it warns. A debug APK is for evaluation and is not a store-signed production release.
+
+### Spoken navigation
+
+Tap the microphone once and say “Open Wi-Fi settings” or “Open Zomato”. The final speech result can open an app, show a settings screen, or bring up a review. Other dictation stays in the editor. The mic stops when the command ends or VJ leaves the foreground. Use **Voice navigation** for information about Google's separate Voice Access shortcut for cross-app commands. It requires its own permission and has its own privacy settings. Guide Local itself cannot tap another app.
+
+### Optional VJ Agent Private test
+
+The separate offline release keeps the original Android ID com.vj.agent.offline. Keep Play Protect on. Stop if installation or access is blocked by the system. No installation or accessibility consent is needed to continue using Guide Local.
+
+1. In VJ Agent Private, tap the mic and say “Zomato, add Chicken Biryani from Paradise to cart”. Replace both names with the exact ones on the menu. You can also open **Zomato cart** and type both names.
+2. Check the fields. If **Check setup** appears, read the permission explanation. The optional VJ Cart Assistant uses Android Accessibility, which is a sensitive permission. Only enable it if you trust this build. Return and review both fields again. Enabling the service starts no shopping task.
+3. Choose **Find and add one**. Keep the phone unlocked and Zomato in front. Use **Pause** or **Stop VJ** at any point. The task ends after 90 seconds or if it detects a different app. To revoke access, disable VJ Cart Assistant in Android Accessibility. VJ has no Internet permission. Zomato uses its own network and account.
+4. Check the item in Zomato yourself. The task attempts one Add, never orders or pays. It stops when the restaurant, dish, or controls are unclear, or when a sensitive step is detected. Logged metadata is local. **Logs** shows diagnostic stages. Review the contents before sharing a test report. No recording, transcript, or screen text is automatically included in the log. A spoken app command can appear in encrypted chat history.
+
+The Android test uses a disposable instrumented menu with real Android controls. It does not sign into Zomato or establish that a particular live menu layout is supported. Voice routing tests use simulated speech results. A real phone is required to test the microphone, language packs, Play Protect, and real Zomato compatibility.

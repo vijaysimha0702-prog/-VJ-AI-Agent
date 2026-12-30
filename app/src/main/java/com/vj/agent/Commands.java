@@ -3,6 +3,21 @@ import java.util.regex.*;
 import java.util.Locale;
 import java.time.*;
 final class Commands {
+    static boolean voiceHelp(String s){
+        return s.matches("(?i)(?:start |enable |open |show )?(?:voice (?:access|control|navigation)|hands[ -]?free navigation)[.?!]*")||
+            s.matches("(?i)(?:tap .+|scroll (?:up|down|left|right)|go back|show numbers|swipe (?:up|down|left|right))[.?!]*");
+    }
+    static boolean voiceRoute(String text){
+        if(text==null||text.isBlank()||text.length()>400)return false;
+        if(voiceHelp(text)||CartWorkflow.isCart(text))return true;
+        if(Plan.multiple(text))return Plan.parse(text)!=null;
+        Tool t=parse(text,ZonedDateTime.now());
+        return t!=null&&switch(t.type()){
+            case "settings","clock","list" -> true;
+            case "open" -> !t.arg().matches("(?i).*\\b(and|pay|checkout|purchase|buy|order|send|delete|call)\\b.*");
+            default -> false;
+        };
+    }
     record Tool(String type,String arg,long time) {}
     static Tool parse(String input, ZonedDateTime now){
         String s=input.trim().replaceAll("\\s+"," ").replaceFirst("(?i)^(?:(?:hey |hi )?vj[, ]+)?(?:(?:can|could|would) you )?(?:please )?","").trim();

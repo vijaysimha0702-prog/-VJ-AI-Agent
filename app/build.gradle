@@ -33,6 +33,10 @@ android {
         }
     }
     if (project.hasProperty('localTest')) testBuildType 'personal'
+    if (project.hasProperty('cartTest')) {
+        buildTypes.release.signingConfig signingConfigs.debug
+        testBuildType 'release'
+    }
     buildFeatures { buildConfig true }
     sourceSets {
         offline.java.srcDirs += 'src/nano/java'

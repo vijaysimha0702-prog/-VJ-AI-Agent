@@ -1,7 +1,8 @@
 package com.vj.agent;
 import android.app.*;
 import android.content.*;
-import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import org.json.*;
 import java.util.*;
 
@@ -25,16 +26,52 @@ final class ReminderStore {
     }
     static boolean contains(JSONArray a,int id){for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null&&a.optJSONObject(i).optInt("id")==id)return true;return false;}
     static PendingIntent pending(Context c,int id){return PendingIntent.getBroadcast(c,id,new Intent(c,ReminderReceiver.class).putExtra("id",id),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
-    static void schedule(Context c,int id,long when){
+    // Inexact alarms can be delayed even while the user has the app open.
+    // Also post a timer while this process is alive. The same receiver handles
+    // both paths on the main thread and removes the entry after one notification.
+    private static final Handler timer=new Handler(Looper.getMainLooper());
+    private static final Map<Integer,Runnable> callbacks=new HashMap<>();
+    private static void cancelTimer(int id){
+        Runnable old=callbacks.remove(id);
+        if(old!=null)timer.removeCallbacks(old);
+    }
+    private static synchronized void armTimer(Context c,int id,long when){
+        cancelTimer(id);
+        Runnable task=new Runnable(){
+            @Override public void run(){
+                synchronized(ReminderStore.class){
+                    if(callbacks.get(id)!=this)return;
+                    callbacks.remove(id);
+                    JSONArray entries=list(c);
+                    for(int i=0;i<entries.length();i++){
+                        JSONObject item=entries.optJSONObject(i);
+                        if(item==null||item.optInt("id")!=id||item.optLong("when")!=when)continue;
+                        if(System.currentTimeMillis()<when){armTimer(c,id,when);return;}
+                        DiagnosticLog.record(c,item.optString("run"),"reminder_timer","DUE","process_alive",0);
+                        try{pending(c,id).send();}catch(PendingIntent.CanceledException ex){
+                            DiagnosticLog.record(c,item.optString("run"),"reminder_timer","SKIPPED","cancelled",0);
+                        }
+                        return;
+                    }
+                }
+            }
+        };
+        callbacks.put(id,task);
+        timer.postDelayed(task,Math.max(0,when-System.currentTimeMillis()));
+    }
+    static synchronized void schedule(Context c,int id,long when){
         AlarmManager a=c.getSystemService(AlarmManager.class);
         a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(when,System.currentTimeMillis()+1000),pending(c,id));
+        armTimer(c.getApplicationContext(),id,when);
     }
     static synchronized void remove(Context c,int id){
         JSONArray old=list(c),next=new JSONArray();
         for(int i=0;i<old.length();i++){JSONObject j=old.optJSONObject(i);if(j!=null&&j.optInt("id")!=id)next.put(j);}
-        save(c,next); c.getSystemService(AlarmManager.class).cancel(pending(c,id));
+        save(c,next);cancelTimer(id); c.getSystemService(AlarmManager.class).cancel(pending(c,id));
     }
     static synchronized void clear(Context c){
+        for(Runnable task:callbacks.values())timer.removeCallbacks(task);
+        callbacks.clear();
         JSONArray a=list(c);for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null)c.getSystemService(AlarmManager.class).cancel(pending(c,o.optInt("id")));}
         c.getSharedPreferences("reminders",0).edit().clear().commit();PrivateStore.remove(c,"reminders");c.getSystemService(NotificationManager.class).cancelAll();
     }

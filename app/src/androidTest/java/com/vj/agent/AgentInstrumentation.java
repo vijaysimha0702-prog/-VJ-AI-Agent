@@ -176,19 +176,19 @@ public class AgentInstrumentation extends Instrumentation {
         // Android can batch this inexact alarm. Do not invoke the receiver or grant
         // exact-alarm permission in tests. Record the real delivery latency.
         long started=SystemClock.elapsedRealtime();
-        long deadline=started+180_000;
+        long deadline=started+45_000;
         while(SystemClock.elapsedRealtime()<deadline){
             for(android.service.notification.StatusBarNotification event:c.getSystemService(NotificationManager.class).getActiveNotifications()){
                 if(event.getId()==expected&&"check delivery".equals(event.getNotification().extras.getString(Notification.EXTRA_TEXT))){
                     until(()->ReminderStore.list(c).length()==0,"Delivered alarm still pending");
                     c.getSystemService(NotificationManager.class).cancel(expected);
-                    mark("Android AlarmManager delivers a real scheduled notification without invoking receiver in test, elapsed "+(SystemClock.elapsedRealtime()-started)+" ms");
+                    mark("Real scheduled notification delivered without invoking receiver in test, elapsed "+(SystemClock.elapsedRealtime()-started)+" ms");
                     return;
                 }
             }
             SystemClock.sleep(250);
         }
-        throw new AssertionError("Android alarm missed the test window. Pending="+
+        throw new AssertionError("Scheduled reminder missed the test window. Pending="+
             ReminderStore.contains(ReminderStore.list(c),expected)+" notifications="+
             c.getSystemService(NotificationManager.class).areNotificationsEnabled());
     }
@@ -374,10 +374,10 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(!main.getPreferences(0).contains("history")&&c.getSharedPreferences(PrivateStore.FILE,0).getString("activity.history","").startsWith("v1:"),"History is not encrypted");
             mark("Legacy plaintext migration and encrypted chat history");
             assertTrue((c.getApplicationInfo().flags&ApplicationInfo.FLAG_ALLOW_BACKUP)==0,"Backup enabled");
-            boolean local=BuildConfig.GUIDE&&"personal".equals(BuildConfig.BUILD_TYPE);
+            boolean local=ScreenPrivacy.adjustable();
             boolean secure=(main.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0;
             assertTrue(secure!=local,"Unexpected default screenshot policy");
-            mark(local?"Backup disabled and Guide Local screenshots enabled":"App backup disabled and chat screen protected");
+            mark(local?"Backup disabled and local screenshots enabled":"App backup disabled and chat screen protected");
             String report=DiagnosticLog.report(c);
             assertTrue(report.contains("TOOL_SELECTED")&&report.contains("HANDOFF")&&report.contains("SCHEDULED")&&!report.contains("Chicken Biryani")&&!report.contains("test VJ")&&!report.contains("Java"),"Diagnostic report contains private text or lacks meaningful test events");
             assertTrue(c.getSharedPreferences(PrivateStore.FILE,0).getString(DiagnosticLog.KEY,"").startsWith("v1:"),"Test report stored in plaintext");
@@ -487,7 +487,10 @@ public class AgentInstrumentation extends Instrumentation {
                 mark("Model HTTP failure results in recoverable error");
             }
             }
-            if(BuildConfig.GUIDE)liveAlarm(main,c);
+            if(local){
+                CartChecks.voice(this,main);
+                liveAlarm(main,c);
+            }
             if(local&&ci)runOnMainSync(()->ScreenPrivacy.toggle(main));
             ActivityMonitor recreation=addMonitor(MainActivity.class.getName(),null,false);
             runOnMainSync(main::recreate);
@@ -507,6 +510,7 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(ReminderStore.list(c).length()==0,"Reminders not cleared");assertTrue(DiagnosticLog.entries(c).length()==0,"Test log not cleared");
             if(local&&ci)assertTrue((reopened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)==0,"Screenshot setting did not reset");
             mark("Delete all wipes encrypted vault and reminders");
+            if(BuildConfig.CART_ENABLED&&local)CartChecks.exercise(this,reopened);
             result.putString("stream","\nVJ_TESTS_PASSED: "+passed.size()+" Android checks\n"+String.join("\n",passed)+"\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable e){

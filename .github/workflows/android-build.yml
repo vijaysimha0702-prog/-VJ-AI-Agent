@@ -47,6 +47,8 @@ jobs:
           if [[ "$FLAVOR" == guide ]]; then
             gradle --no-daemon -PlocalTest :app:assembleGuideDebug :app:assembleGuidePersonal :app:assembleGuidePersonalAndroidTest :signer:kit
             bash tests/verify-signer.sh
+          elif [[ "$FLAVOR" == offline ]]; then
+            gradle --no-daemon -PcartTest :app:assembleOfflineDebug :app:assembleOfflineRelease :app:assembleOfflineReleaseAndroidTest
           else
             gradle --no-daemon ":app:assemble${CAP}Debug" ":app:assemble${CAP}DebugAndroidTest"
           fi
@@ -92,6 +94,17 @@ jobs:
           path: local-signing-kit/
           if-no-files-found: error
           retention-days: 14
+      - name: Verify unsigned offline release against the instrumented package
+        if: matrix.flavor == 'offline'
+        run: bash tests/verify-cart.sh
+      - name: Save unsigned offline input for private signing
+        if: matrix.flavor == 'offline'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VJ-Offline-unsigned-input
+          path: cart-input/agent-offline-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
   nano:
     runs-on: ubuntu-latest
     timeout-minutes: 30

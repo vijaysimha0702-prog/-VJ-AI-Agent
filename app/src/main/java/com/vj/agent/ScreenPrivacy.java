@@ -17,7 +17,8 @@ final class ScreenPrivacy {
     private ScreenPrivacy(){}
 
     static boolean adjustable(){
-        return BuildConfig.GUIDE && "personal".equals(BuildConfig.BUILD_TYPE);
+        return (BuildConfig.GUIDE && "personal".equals(BuildConfig.BUILD_TYPE))
+            || ("offline".equals(BuildConfig.FLAVOR) && "release".equals(BuildConfig.BUILD_TYPE));
     }
     static boolean allowed(Context context){
         if(!adjustable())return false;
