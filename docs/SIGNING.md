@@ -4,7 +4,7 @@ The first two debug builds used the same Android application ID with different t
 
 The 64-bit personal variant uses com.vj.agent.guide.local and the launcher name **VJ Guide Local**. The com.vj.agent.guide beta can remain installed. Their data and notifications are separate. Existing reminders still belong to the app that scheduled them. Removing that app can delete them.
 
-Download the privately signed APK and open it from Downloads. Keep Play Protect and Samsung security protections enabled. Stop if the system shows a security warning. An installation failure happens before the app can record a diagnostic event.
+Beta 4 updates Guide Local beta 3 with the same identity. No uninstall is needed. Download the privately signed APK and open it from Downloads. Keep Play Protect and Samsung security protections enabled. Stop if the system shows a security warning. An installation failure happens before the app can record a diagnostic event.
 
 ## Build and sign
 

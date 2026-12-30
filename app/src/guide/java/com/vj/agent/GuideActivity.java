@@ -102,7 +102,7 @@ public class GuideActivity extends Activity {
         v.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));return v;
     }
     protected void onCreate(Bundle b){
-        super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        super.onCreate(b);ScreenPrivacy.attach(this);
         getWindow().setStatusBarColor(0xff68bef8);getWindow().setNavigationBarColor(0xffd5ecff);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(12),dp(16),dp(12),dp(10));
@@ -153,7 +153,7 @@ public class GuideActivity extends Activity {
         stage=stage==0?1:0;showTarget();event("UPDATED","shopping_target");
     }
     void pace(){
-        new AlertDialog.Builder(this).setTitle("Screen reading speed").setSingleChoiceItems(GuidePace.OPTIONS,GuidePace.selection(this),(dialog,index)->{
+        ScreenPrivacy.dialog(this).setTitle("Screen reading speed").setSingleChoiceItems(GuidePace.OPTIONS,GuidePace.selection(this),(dialog,index)->{
             if(GuidePace.save(this,index))event("UPDATED","speed");dialog.dismiss();
         }).show();
     }
@@ -196,7 +196,7 @@ public class GuideActivity extends Activity {
         EditText editor=new EditText(this);editor.setSaveEnabled(false);editor.setMaxLines(4);
         editor.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(350)});
-        new AlertDialog.Builder(this).setTitle(ask?"Ask about this screen":"Add a temporary note")
+        ScreenPrivacy.dialog(this).setTitle(ask?"Ask about this screen":"Add a temporary note")
             .setMessage(ask?"Only text recognized on this preview goes to on-device AI. Answers cannot trigger actions.":"Notes disappear when you leave this preview.")
             .setView(editor).setNegativeButton("Cancel",null).setPositiveButton(ask?"Ask locally":"Add",(d,w)->{
                 String s=editor.getText().toString().trim();

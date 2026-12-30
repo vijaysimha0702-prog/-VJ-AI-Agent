@@ -2,6 +2,12 @@
 
 VJ Guide is a private Android assistant. The interaction design follows the [Skydive demonstration](https://openai.com/index/meet-skydive/) and [desktop controls](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows). VJ runs its own Android code. It has no access to Skydive, GPT model weights, ChatGPT account history, or a ChatGPT subscription.
 
+## Screenshots in Guide Local
+
+Beta 4 allows screenshots in chat and Screen Guide. Use the normal Android screenshot shortcut. **Menu → Block screenshots** protects these windows again. Select **Menu → Allow screenshots** to turn capture back on. VJ remembers the choice on your phone. It requests that Android hide the app preview in Recents with either setting.
+
+When screenshots are enabled, a device recording or screen share can also show VJ, including your conversation, notes or a shared screen preview. Android saves screenshots outside VJ. They may sync through your photo app. Deleting VJ data does not remove screenshots. VJ does not take or upload screenshots automatically. This setting only affects VJ's own windows.
+
 ## Using the app
 
 1. Open **VJ Guide Local**. Type in the blue bar or tap the microphone. Review the draft and press the up arrow. VJ never runs partial dictation.

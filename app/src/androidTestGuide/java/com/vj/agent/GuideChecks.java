@@ -15,8 +15,59 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.util.concurrent.TimeUnit;
 
 public final class GuideChecks {
+    // Only runs on the synthetic CI emulator. Discard pixels without saving or logging them.
+    static boolean screenshotHasVjUi(AgentInstrumentation t){
+        Bitmap capture=t.getUiAutomation().takeScreenshot();
+        if(capture==null)return false;
+        Bitmap b=capture;
+        try{
+            if(capture.getConfig()==Bitmap.Config.HARDWARE)b=capture.copy(Bitmap.Config.ARGB_8888,false);
+            int n=0,light=0;
+            for(int y=b.getHeight()/6;y<b.getHeight()*3/4;y+=5){
+                for(int x=b.getWidth()/8;x<b.getWidth()*7/8;x+=5){
+                    int rgb=b.getPixel(x,y);n++;
+                    if(Color.green(rgb)>130 && Color.blue(rgb)>160)light++;
+                }
+            }
+            return light>n/4;
+        }finally{
+            if(b!=capture)b.recycle();
+            capture.recycle();
+        }
+    }
+    static boolean isBlocked(Activity a){
+        return (a.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0;
+    }
+    static void changeScreenshotSetting(AgentInstrumentation t,MainActivity main,boolean block)throws Exception{
+        t.clickButton("Menu");
+        String text=block?"Block screenshots":"Allow screenshots";
+        t.until(()->{
+            AccessibilityNodeInfo root=t.getUiAutomation().getRootInActiveWindow();
+            if(root==null||!main.getPackageName().contentEquals(root.getPackageName()))return false;
+            for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(text)){
+                if(text.contentEquals(String.valueOf(node.getText()))&&node.isEnabled()
+                        &&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+            }
+            return false;
+        },"Menu option unavailable: "+text);
+        t.until(()->main.hasWindowFocus()&&isBlocked(main)==block,"Screenshot option failed");
+        t.assertTrue(ScreenPrivacy.allowed(main)!=block,"Screenshot preference not saved");
+    }
+    static void testScreenshots(AgentInstrumentation t,MainActivity main)throws Exception{
+        t.until(()->main.hasWindowFocus()&&screenshotHasVjUi(t),"Chat screenshot blank");
+        t.mark("Android screenshot shows the VJ Guide Local chat by default");
+        changeScreenshotSetting(t,main,true);
+        SystemClock.sleep(350);
+        t.until(()->!screenshotHasVjUi(t),"Chat visible after Block screenshots");
+        t.mark("Block screenshots hides VJ chat pixels from Android capture");
+        changeScreenshotSetting(t,main,false);
+        t.until(()->screenshotHasVjUi(t),"Allow screenshots left chat blank");
+        t.mark("Allow screenshots restores Android capture in the same session");
+    }
     public static void exercise(AgentInstrumentation t,MainActivity main)throws Exception {
         Context c=t.getTargetContext();
+        boolean local="personal".equals(BuildConfig.BUILD_TYPE);
+        if(t.ci&&local)testScreenshots(t,main);
         t.runOnMainSync(()->{
             main.bar.field.setText("kept draft");main.bar.handle.performClick();
             t.assertTrue(main.bar.compact&&main.bar.field.getVisibility()==View.GONE&&main.bar.stop.isShown(),"Minimize hid Stop");
@@ -50,8 +101,12 @@ public final class GuideChecks {
         t.assertTrue(guide!=null,"Point to did not open the Guide");
         t.until(()->guide.hasWindowFocus(),"Screen guide not ready");
         t.runOnMainSync(()->t.assertTrue(guide.bar.field.getText().toString().equals("Battery")&&
-            (guide.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0,"Guide target or protected window missing"));
-        t.mark("Point to opens secure Guide activity with requested label");
+            isBlocked(guide)!=local,"Guide target or screenshot policy incorrect"));
+        if(t.ci&&local){
+            t.until(()->screenshotHasVjUi(t),"Screen Guide screenshot blank");
+            t.mark("Android screenshot shows the Screen Guide controls");
+        }
+        t.mark("Point to opens Guide with the requested label");
         if(t.ci){
             t.clickButton("Start");
             t.until(()->"com.android.systemui".equals(t.foreground()),"No Android screen consent prompt");

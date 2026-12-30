@@ -370,8 +370,10 @@ public class AgentInstrumentation extends Instrumentation {
             assertTrue(!main.getPreferences(0).contains("history")&&c.getSharedPreferences(PrivateStore.FILE,0).getString("activity.history","").startsWith("v1:"),"History is not encrypted");
             mark("Legacy plaintext migration and encrypted chat history");
             assertTrue((c.getApplicationInfo().flags&ApplicationInfo.FLAG_ALLOW_BACKUP)==0,"Backup enabled");
-            assertTrue((main.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Secure window absent");
-            mark("App backup disabled and chat screen protected");
+            boolean local=BuildConfig.GUIDE&&"personal".equals(BuildConfig.BUILD_TYPE);
+            boolean secure=(main.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0;
+            assertTrue(secure!=local,"Unexpected default screenshot policy");
+            mark(local?"Backup disabled and Guide Local screenshots enabled":"App backup disabled and chat screen protected");
             String report=DiagnosticLog.report(c);
             assertTrue(report.contains("TOOL_SELECTED")&&report.contains("HANDOFF")&&report.contains("SCHEDULED")&&!report.contains("Chicken Biryani")&&!report.contains("test VJ")&&!report.contains("Java"),"Diagnostic report contains private text or lacks meaningful test events");
             assertTrue(c.getSharedPreferences(PrivateStore.FILE,0).getString(DiagnosticLog.KEY,"").startsWith("v1:"),"Test report stored in plaintext");
@@ -481,6 +483,7 @@ public class AgentInstrumentation extends Instrumentation {
                 mark("Model HTTP failure results in recoverable error");
             }
             }
+            if(local&&ci)runOnMainSync(()->ScreenPrivacy.toggle(main));
             ActivityMonitor recreation=addMonitor(MainActivity.class.getName(),null,false);
             runOnMainSync(main::recreate);
             MainActivity reopened=(MainActivity)waitForMonitorWithTimeout(recreation,12000);
@@ -490,9 +493,14 @@ public class AgentInstrumentation extends Instrumentation {
             AtomicReference<Integer> count=new AtomicReference<>(0);runOnMainSync(()->count.set(reopened.history.length()));
             assertTrue(count.get()>0,"Chat history lost after activity recreation");
             mark("Encrypted chat history survives activity recreation");
+            if(local&&ci){
+                assertTrue((reopened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Block preference lost");
+                mark("Screenshot blocking survives activity recreation");
+            }
             runOnMainSync(reopened::wipePrivateData);clickButton("Delete all");
             until(()->c.getSharedPreferences(PrivateStore.FILE,0).getAll().isEmpty(),"Private vault not cleared");
             assertTrue(ReminderStore.list(c).length()==0,"Reminders not cleared");assertTrue(DiagnosticLog.entries(c).length()==0,"Test log not cleared");
+            if(local&&ci)assertTrue((reopened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)==0,"Screenshot setting did not reset");
             mark("Delete all wipes encrypted vault and reminders");
             result.putString("stream","\nVJ_TESTS_PASSED: "+passed.size()+" Android checks\n"+String.join("\n",passed)+"\n");
             finish(Activity.RESULT_OK,result);

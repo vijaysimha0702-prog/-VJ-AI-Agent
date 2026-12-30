@@ -145,6 +145,12 @@ jobs:
           if [ ! -f "$SDK/platforms/android-36/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
             "$SM" --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0"
           fi
+      - name: Check out the previous Guide Local release for an upgrade test
+        uses: actions/checkout@v4
+        with:
+          ref: dd3b25a04392592110d8c4c87c6c2aec858c7db1
+          path: .baseline-beta3
+          persist-credentials: false
       - name: Detect newest supported Google APIs image and compile the production layout
         id: setup
         run: |
@@ -154,6 +160,7 @@ jobs:
           else
             echo 'api=36' >> "$GITHUB_OUTPUT"
           fi
+          gradle --no-daemon -p .baseline-beta3 -PlocalTest :app:assembleGuidePersonal
           gradle --no-daemon -PlocalTest :app:assembleGuideDebug :app:assembleGuidePersonal
           test -c /dev/kvm
           sudo chown "$USER" /dev/kvm
@@ -167,4 +174,4 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash tests/test-guide-local.sh
+          script: bash tests/test-guide-local.sh upgrade

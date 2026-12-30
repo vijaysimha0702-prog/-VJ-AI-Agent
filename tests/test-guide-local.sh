@@ -27,7 +27,21 @@ grep -q "^native-code:.*arm64-v8a" "$tmp/badging"
 if grep -Eq 'application-debuggable|android.permission.INTERNET|android.permission.SYSTEM_ALERT_WINDOW' "$tmp/badging"; then exit 1; fi
 "$sdk/zipalign" -c -P 16 4 "$candidate"
 "$sdk/apksigner" verify --verbose "$candidate"
-adb install "$candidate"
+if [[ "${1:-}" == upgrade ]]; then
+    baseline=".baseline-beta3/$candidate"
+    "$sdk/apksigner" verify "$baseline"
+    adb install "$baseline"
+    adb shell dumpsys package "$local_package" > "$tmp/before"
+    grep -E "versionCode=10 " "$tmp/before"
+    adb shell pm grant "$local_package" android.permission.POST_NOTIFICATIONS
+    adb install -r "$candidate"
+    adb shell dumpsys package "$local_package" > "$tmp/after"
+    grep -E "versionCode=(1[1-9]|[2-9][0-9]|[1-9][0-9]{2,}) " "$tmp/after"
+    grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' "$tmp/after"
+    echo 'PASS: Upgraded VJ Guide Local from beta 3 and kept its notification permission'
+else
+    adb install "$candidate"
+fi
 adb shell pm path "$local_package" | grep package:
 adb shell pm path "$preview_package" | grep package:
 echo 'PASS: Guide Local installed alongside beta signed with a different certificate'
