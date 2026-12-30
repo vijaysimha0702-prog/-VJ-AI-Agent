@@ -99,6 +99,17 @@ public class ScreenGuide extends Service {
         int interval=GuidePace.delay(this);
         ui.postDelayed(this::frame,Math.max(processing?100:0,last+interval-SystemClock.elapsedRealtime()));
     }
+    // Small Android windows can render row labels at barely 10 pixels per glyph.
+    // Keep bounding boxes and preview in the same pixel space as the OCR input.
+    static Bitmap prepare(Bitmap source){
+        int w=source.getWidth(),h=source.getHeight();
+        int longest=Math.max(w,h);
+        if(longest>=1200)return source;
+        float factor=Math.min(3f,1600f/longest);
+        Bitmap enlarged=Bitmap.createScaledBitmap(source,Math.round(factor*w),Math.round(factor*h),true);
+        if(enlarged!=source)source.recycle();
+        return enlarged;
+    }
     void frame(){
         queued=false;
         if(ending)return;
@@ -111,8 +122,9 @@ public class ScreenGuide extends Service {
             Image.Plane plane=image.getPlanes()[0];
             Bitmap padded=Bitmap.createBitmap(plane.getRowStride()/plane.getPixelStride(),image.getHeight(),Bitmap.Config.ARGB_8888);
             padded.copyPixelsFromBuffer(plane.getBuffer());
-            Bitmap shot=Bitmap.createBitmap(padded,0,0,image.getWidth(),image.getHeight());
-            if(shot!=padded)padded.recycle();
+            Bitmap full=Bitmap.createBitmap(padded,0,0,image.getWidth(),image.getHeight());
+            if(full!=padded)padded.recycle();
+            Bitmap shot=prepare(full);
             processing=true;
             ocr.process(InputImage.fromBitmap(shot,0)).addOnCompleteListener(task->{
                 processing=false;

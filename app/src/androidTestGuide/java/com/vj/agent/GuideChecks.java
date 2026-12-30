@@ -104,21 +104,29 @@ public final class GuideChecks {
         t.runOnMainSync(()->guide.startActivity(new Intent(Settings.ACTION_SETTINGS)));
         t.until(()->t.foreground().equals("com.android.settings"),"Settings unavailable");
         SystemClock.sleep(1300);
-        boolean visible=false;
+        boolean visible=false;Rect row=new Rect();
         for(int i=0;i<4;i++){
             AccessibilityNodeInfo root=t.getUiAutomation().getRootInActiveWindow();
             if(root==null||!"com.android.settings".contentEquals(root.getPackageName()))break;
             for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText("Battery")){
-                if("Battery".contentEquals(String.valueOf(n.getText()))&&n.isVisibleToUser())visible=true;
+                if("Battery".contentEquals(String.valueOf(n.getText()))&&n.isVisibleToUser()){
+                    n.getBoundsInScreen(row);
+                    if(row.top>45&&row.bottom<guide.getWindowManager().getMaximumWindowMetrics().getBounds().height()-42)visible=true;
+                    else n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+                }
             }
-            if(visible||!scroll(root))break;
+            if(visible)break;
+            if(!scroll(root))break;
             SystemClock.sleep(650);
         }
-        long limit=SystemClock.elapsedRealtime()+6500;
+        long limit=SystemClock.elapsedRealtime()+11500;
         while(visible&&SystemClock.elapsedRealtime()<limit&&(ScreenGuide.current==null||ScreenGuide.current.match==null))SystemClock.sleep(140);
         if(visible&&ScreenGuide.current!=null&&ScreenGuide.current.match!=null){
             t.mark("Live Settings app has a visible Battery row and VJ locates it");
-        }else info(t,"Settings observation, label visible="+visible);
+        }else {
+            info(t,"Settings observation, label visible="+visible+" row="+row);
+            throw new AssertionError("Live Settings label recognition failed");
+        }
         t.back();
         t.until(()->guide.hasWindowFocus(),"Settings did not return to VJ");
         t.runOnMainSync(()->guide.startActivity(new Intent().setClassName(t.getContext().getPackageName(),"com.vj.agent.ProjectionFixture")));

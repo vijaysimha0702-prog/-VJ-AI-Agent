@@ -303,6 +303,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(0xff68bef8);getWindow().setNavigationBarColor(0xffc9dffe);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         setContentView(root);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         bar=new CommandBar(this,"Control phone",this::voice,this::submitInput,()->{
             stopAll();Toast.makeText(this,"Stopped VJ tasks",0).show();
         });
@@ -331,20 +332,23 @@ public class MainActivity extends Activity {
     }
     void welcomeGuide(){
         TextView mark=tv("VJ   /   ON DEVICE",12,0xff115a86);mark.setTypeface(null,Typeface.BOLD);
-        mark.setPadding(d(12),d(26),0,d(8));messages.addView(mark);
-        TextView title=tv("What can I help with?",28,ink);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        title.setPadding(d(12),0,d(8),d(18));messages.addView(title);
+        mark.setPadding(d(12),d(8),0,d(6));messages.addView(mark);
+        TextView title=tv("What can I help with?",25,ink);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        title.setPadding(d(12),0,d(8),d(13));messages.addView(title);
         guideExample("Find a control on screen","Point to Settings");
         guideExample("Run a two-step task","What time is it then open Camera");
         guideExample("Set a reminder","Remind me in 10 minutes to fill my timesheet");
         guideExample("Find food on Zomato","Zomato cart");
         guideExample("Open Wi-Fi settings","Open Wi-Fi settings");
-        TextView note=tv("VJ has no internet permission. Apps you open can use their own connection.",13,0xff304e65);
+        TextView note=tv("VJ stays offline. Apps you open can use the internet.",13,0xff304e65);
         note.setPadding(d(12),d(10),d(12),0);messages.addView(note);
     }
     void guideExample(String text,String command){
-        TextView item=pill(text+"     ›",0xe8ffffff,ink,()->{input.setText(command);input.setSelection(input.length());submitInput();});
-        item.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);item.setPadding(d(18),d(14),d(14),d(14));
+        TextView item=pill(text,0xe8ffffff,ink,()->{input.setText(command);input.setSelection(input.length());submitInput();});
+        android.graphics.drawable.Drawable arrow=getDrawable(android.R.drawable.ic_media_play).mutate();
+        arrow.setTint(0xff4d6275);arrow.setBounds(0,0,d(15),d(15));
+        item.setCompoundDrawables(null,null,arrow,null);
+        item.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);item.setPadding(d(18),d(12),d(14),d(12));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=d(8);messages.addView(item,p);
     }
 

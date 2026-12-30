@@ -45,6 +45,11 @@ jobs:
           FLAVOR="${{ matrix.flavor }}"
           CAP="${FLAVOR^}"
           gradle --no-daemon ":app:assemble${CAP}Debug" ":app:assemble${CAP}DebugAndroidTest"
+      - name: Verify the packaged Android signature and record the APK checksum
+        run: |
+          APK="app/build/outputs/apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK"
       - name: Enable hardware acceleration on the CI runner
         run: |
           test -c /dev/kvm
