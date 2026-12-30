@@ -4,9 +4,15 @@ VJ Guide is a private Android assistant. The interaction design follows the [Sky
 
 ## Screenshots in Guide Local
 
-Beta 5 allows screenshots in chat and Screen Guide. Use the normal Android screenshot shortcut. **Menu → Block screenshots** protects these windows again. Select **Menu → Allow screenshots** to turn capture back on. VJ remembers the choice on your phone. It requests that Android hide the app preview in Recents with either setting.
+Beta 6 allows screenshots in chat and Screen Guide. Use the normal Android screenshot shortcut. **Menu → Block screenshots** protects these windows again. Select **Menu → Allow screenshots** to turn capture back on. VJ remembers the choice on your phone. It requests that Android hide the app preview in Recents with either setting.
 
 When screenshots are enabled, a device recording or screen share can also show VJ, including your conversation, notes or a shared screen preview. Android saves screenshots outside VJ. They may sync through your photo app. Deleting VJ data does not remove screenshots. VJ does not take or upload screenshots automatically. This setting only affects VJ's own windows.
+
+## Screen Guide in beta 6
+
+Enter an app command in Screen or Chat. For example, type or say **Open Zomato and place an order for Chicken Biryani from Paradise**. The button changes to **Review**. The arrow and keyboard Send work too. During an active share, **Continue** ends sharing before opening the search review. **Cancel** leaves sharing active. With a name entered, **Search** requests a Zomato search. With both fields empty, **Open Zomato** opens the app. You still select the branch, add the dish, place the order and pay yourself.
+
+For a literal screen label, use **Find** first, for example **Find Open Zomato**. Text selected in **Labels** stays a label even if it sounds like an instruction. Zomato review leaves any existing chat draft untouched.
 
 ## What changed in beta 5
 

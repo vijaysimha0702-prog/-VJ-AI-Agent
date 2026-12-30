@@ -13,6 +13,37 @@ final class CartWorkflow {
         String s=normalize(text);
         return s.matches(".*\\bzomato\\b.*")&&s.matches(".*\\b(cart|search|find|select|choose|pick|add|order)\\b.*");
     }
+    /** Guide only prepares an editable search. This parser never creates an automatic cart task. */
+    record GuideSearch(String restaurant,String dish) {}
+    static boolean guideShopping(String text){
+        if(text==null||text.isBlank())return false;
+        String s=Commands.clean(text);
+        if(Commands.searchLabel(s)!=null||s.matches("(?i)^(?:tap|click|highlight)\\s+.*"))return false;
+        return isCart(s)||s.matches("(?i)^(?:open |launch )?(?:the )?zomato(?: app)?(?:,? (?:and|then|and then))?[, ]+(?:plac\\w*|buy|checkout|pay)\\b.*");
+    }
+    static GuideSearch guideSearch(String input){
+        GuideSearch empty=new GuideSearch("","");
+        if(!guideShopping(input)||input.length()>400)return empty;
+        Request exact=parse(input);
+        if(exact!=null)return new GuideSearch(exact.restaurant,exact.item);
+        String only=restaurantOnly(input);
+        if(!only.isEmpty())return new GuideSearch(only,"");
+        String rest=Commands.clean(input).replaceFirst("[.!?]+$","")
+            .replaceFirst("(?i)^(?:(?:open|launch|in|on) )?(?:the )?zomato(?: app)?[, ]+(?:and then |and |then )?","")
+            .replaceFirst("(?i)\\s+(?:on|in|using|via) zomato$","").trim();
+        Matcher order=Pattern.compile("(?i)^(?:place (?:an? |my |the )?order(?: for)?|order(?: for)?|add)\\s+(.+)$").matcher(rest);
+        if(!order.matches())return empty;
+        String what=order.group(1).replaceFirst("(?i)\\s+(?:in|to) (?:my |the )?cart$","").trim();
+        if(what.isBlank()||danger(normalize(what))||what.matches("(?i).*\\b(?:then|checkout|cart|order|deliver to|send to|address|using|payment|upi|otp|buy|for me)\\b.*"))return empty;
+        String brand="",dish=what;
+        if(what.regionMatches(true,0,"from ",0,5)){brand=what.substring(5).trim();dish="";}
+        else{
+            String[] pair=what.split("(?i)\\s+from\\s+",-1);
+            if(pair.length>2)return empty;
+            if(pair.length==2){dish=pair[0].trim();brand=pair[1].trim();}
+        }
+        return brand.length()<=120&&dish.length()<=120?new GuideSearch(brand,dish):empty;
+    }
     static String restaurantOnly(String text){
         if(text==null||!isCart(text)||text.length()>250)return "";
         Matcher m=Pattern.compile("(?i)^(?:(?:open|launch|on|in) )?zomato(?: app)?(?:,? (?:and|then|and then))?[, ]+(?:search(?: for)?|find) (?:restaurant )?(.+)$")

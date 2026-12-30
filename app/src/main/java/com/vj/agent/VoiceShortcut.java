@@ -60,13 +60,14 @@ public final class VoiceShortcut extends Activity {
     }
     // The launcher activity is exported. Never accept a microphone request or command from its extras.
     // A random one-use ticket references an action kept in this process for at most five seconds.
-    static void bringChat(Activity a,String command){
-        if(!BuildConfig.GUIDE||a.getSystemService(KeyguardManager.class).isDeviceLocked())return;
+    static boolean bringChat(Activity a,String command){
+        if(!BuildConfig.GUIDE||a.getSystemService(KeyguardManager.class).isDeviceLocked())return false;
         pending=command;issued=UUID.randomUUID().toString();expires=SystemClock.elapsedRealtime()+5000;
         try{
             a.startActivity(new Intent(a,MainActivity.class).putExtra(TOKEN,issued)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        }catch(ActivityNotFoundException ex){clear();}
+            return true;
+        }catch(ActivityNotFoundException|SecurityException ex){clear();return false;}
     }
     static String take(Intent i){
         if(issued==null||i==null||!issued.equals(i.getStringExtra(TOKEN)))return null;

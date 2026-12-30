@@ -7,8 +7,8 @@ android {
         applicationId 'com.vj.agent'
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName '2.0.0-beta5'
+        versionCode 13
+        versionName '2.0.0-beta6'
         testInstrumentationRunner 'com.vj.agent.AgentInstrumentation'
     }
     flavorDimensions += 'engine'

@@ -21,6 +21,13 @@ final class Commands {
         return (target!=null?target:clean(input).replaceFirst("(?i)^(?:find|look for|tap(?: on)?|click(?: on)?|highlight|show me)\\s+",""))
             .replaceFirst("[?.!,]+$","").trim();
     }
+    // Classify only a user's input. OCR labels and remembered targets bypass this method.
+    static boolean guideHandoff(String input){
+        if(input==null||input.isBlank()||input.length()>400)return false;
+        String s=clean(input);
+        if(searchLabel(s)!=null||s.matches("(?i)^(?:find|tap|click|highlight|look for|show me)\\s+.*"))return false;
+        return CartWorkflow.guideShopping(s)||voiceRoute(s)||s.matches("(?i)^ask (?:v\\.? ?j\\.?|offline)[:, ]+.+");
+    }
     static String appKey(String s){
         return java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
             .replaceAll("[\\s._\\p{Pd}’']+","");

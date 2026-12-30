@@ -163,6 +163,7 @@ public final class GuideChecks {
         t.mark("Screen Guide mic routes simulated app command via private handoff to real Android Wi-Fi settings");
         t.until(()->main.hasWindowFocus(),"Guide did not return to chat");
         t.mark("Guide returns to chat");
+        if(t.ci)guideOrder(t,main,c);
     }
     static Notification controls(Context c){
         for(android.service.notification.StatusBarNotification sbn:c.getSystemService(NotificationManager.class).getActiveNotifications())
@@ -192,13 +193,67 @@ public final class GuideChecks {
         }
         return false;
     }
-    static void project(AgentInstrumentation t,GuideActivity guide,Context c)throws Exception{
+    static boolean visibleText(AgentInstrumentation t,String value){
+        AccessibilityNodeInfo root=t.getUiAutomation().getRootInActiveWindow();
+        return root!=null&&!root.findAccessibilityNodeInfosByText(value).isEmpty();
+    }
+    static void guideOrder(AgentInstrumentation t,MainActivity main,Context c)throws Exception{
+        Instrumentation.ActivityMonitor m=t.addMonitor(GuideActivity.class.getName(),null,false);
+        t.submit(main,"Point to Storage");
+        GuideActivity g=(GuideActivity)t.waitForMonitorWithTimeout(m,8000);t.removeMonitor(m);
+        t.assertTrue(g!=null,"Second screen session missing");
+        t.until(g::hasWindowFocus,"Screen Guide not in foreground");
+        consent(t,c);
+        t.until(g::hasWindowFocus,"No focus after starting the second capture");
+        String command="Open Zomato and place an order for Chicken Biryani from Paradise";
+        t.runOnMainSync(()->{
+            g.bar.field.setText("");g.primary.performClick();
+            t.assertTrue(g.bar.field.getError()!=null,"Empty input was not explained");
+            g.bar.field.setText(command);
+            t.assertTrue(g.bar.field.getError()==null&&g.primary.getText().toString().equals("Review"),"Stale error or incorrect action");
+            g.bar.send.performClick();
+        });
+        t.until(()->visibleText(t,"Stop sharing and continue?"),"Typed order became a label");
+        t.clickButton("Cancel");
+        t.until(()->g.hasWindowFocus()&&ScreenGuide.active,"Cancel must keep sharing intact");
+        t.assertTrue(ScreenGuide.current==null||!command.equals(ScreenGuide.current.target),"Order string became OCR target");
+        t.mark("Empty input error clears, Send recognizes typed Zomato command and Cancel keeps the capture");
+        t.runOnMainSync(()->g.voiceResult(command));
+        t.until(()->visibleText(t,"Stop sharing and continue?"),"Speech did not route to the same prompt");
+        t.clickButton("Cancel");t.until(g::hasWindowFocus,"Speech cancellation failed");
+        t.mark("Simulated final Zomato speech uses the same review during a capture");
+        t.runOnMainSync(()->{g.showLabel("Open Zomato");g.primary.performClick();});
+        t.until(()->g.hasWindowFocus()&&g.commandReview==null&&ScreenGuide.active,"Literal label executed a command");
+        t.runOnMainSync(()->{g.bar.field.setText("Find Open Zomato");g.bar.send.performClick();});
+        t.assertTrue(g.literalLabel&&g.commandReview==null,"Explicit Find command was forwarded to an app");
+        t.mark("OCR picker values and explicit Find stay literal even when the text looks like a command");
+        t.runOnMainSync(()->{
+            main.input.setText("Saved draft");
+            g.bar.field.setText(command);
+            g.bar.field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        });
+        t.until(()->visibleText(t,"Stop sharing and continue?"),"Keyboard Send did not request review");
+        t.clickButton("Continue");
+        t.until(()->!ScreenGuide.active&&controls(c)==null&&visibleText(t,"Review Zomato search"),"Did not stop sharing and show the shopping form");
+        t.until(()->visibleText(t,"Chicken Biryani")&&visibleText(t,"Paradise"),"Review fields are missing");
+        t.assertTrue(t.foreground().equals(c.getPackageName())&&!DiagnosticLog.report(c).contains("Chicken Biryani"),"Leaked private request");
+        t.clickButton("Cancel");t.until(main::hasWindowFocus,"No return to Chat after review");
+        t.runOnMainSync(()->{
+            t.assertTrue(main.input.getText().toString().equals("Saved draft"),"Command replaced chat draft");
+            main.input.setText("");
+        });
+        t.mark("Keyboard Send stops capture before Zomato review, pre-fills both fields and preserves chat draft");
+    }
+    static void consent(AgentInstrumentation t,Context c)throws Exception{
         t.clickButton("Start");
         t.until(()->"com.android.systemui".equals(t.foreground()),"Permission prompt absent");
         SystemClock.sleep(500);
         if(clickSystem(t,"A single app"))t.until(()->clickSystem(t,"Entire screen"),"Cannot select emulator screen");
         t.until(()->clickSystem(t,"Start now"),"Android did not show Start now");
         t.until(()->ScreenGuide.active&&controls(c)!=null,"Capture service or visible controls missing");
+    }
+    static void project(AgentInstrumentation t,GuideActivity guide,Context c)throws Exception{
+        consent(t,c);
         t.mark("Screen sharing starts with Android consent and visible notification");
         t.runOnMainSync(()->guide.startActivity(new Intent(Settings.ACTION_SETTINGS)));
         t.until(()->t.foreground().equals("com.android.settings"),"Settings unavailable");

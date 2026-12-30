@@ -101,7 +101,12 @@ public class MainActivity extends Activity {
         beginDiagnostic("voice_shortcut");
         if(busy||localRecognizer!=null){diagnostic("BLOCKED","busy");return;}
         if(command.isEmpty()){diagnostic("TAPPED","notification");voice();return;}
-        diagnostic("TAPPED","guide_mic");
+        diagnostic("TAPPED","guide_input");
+        // An independent search must never append to, erase or submit a pre-existing chat draft.
+        if(CartWorkflow.guideShopping(command)){
+            if(plan!=null){diagnostic("BLOCKED","plan_active");Toast.makeText(this,"Finish or stop the active plan first.",Toast.LENGTH_LONG).show();return;}
+            beginDiagnostic("cart");shoppingGuide(CartWorkflow.guideSearch(command));return;
+        }
         routeSpeech(command,input.getText().toString());
     }
     String privateRead(String key,String fallback){return PrivateStore.migrate(this,getPreferences(0),key,"activity."+key,fallback);}
@@ -567,7 +572,7 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if(!Commands.voiceRoute(heard)){
+        if(!Commands.voiceRoute(heard)&&!(BuildConfig.GUIDE&&CartWorkflow.guideShopping(heard))){
             if(BuildConfig.GUIDE&&heard.matches("(?i)^ask (?:v\\.? ?j\\.?|offline)[:, ]+.+")){
                 String question=heard.replaceFirst("(?i)^ask (?:v\\.? ?j\\.?|offline)[:, ]+","").trim();
                 if(!question.isBlank()){
@@ -711,10 +716,10 @@ public class MainActivity extends Activity {
         if(busy){diagnostic("BLOCKED","busy");return;}String s=input.getText().toString().trim();if(s.isEmpty()){beginDiagnostic("composer");diagnostic("REJECTED","empty");return;}if(s.length()>4000){beginDiagnostic("composer");diagnostic("REJECTED","length_limit");Toast.makeText(this,"Please shorten your message",0).show();return;}
         if(localRecognizer!=null)closeMic();
         if(attachmentName.isEmpty()&&Commands.voiceHelp(Commands.clean(s))){input.setText("");voiceNavigation();return;}
-        if(attachmentName.isEmpty()&&CartWorkflow.isCart(s)){
+        if(attachmentName.isEmpty()&&(BuildConfig.GUIDE?CartWorkflow.guideShopping(s):CartWorkflow.isCart(s))){
             if(plan!=null){Toast.makeText(this,"Finish or stop the active plan first.",0).show();return;}
             beginDiagnostic("cart");input.setText("");
-            if(BuildConfig.GUIDE)shoppingGuide(CartWorkflow.parse(s),CartWorkflow.restaurantOnly(s));
+            if(BuildConfig.GUIDE)shoppingGuide(CartWorkflow.guideSearch(s));
             else cartDialog(CartWorkflow.parse(s));return;
         }
         if(guideCommand(s))return;
@@ -852,36 +857,50 @@ public class MainActivity extends Activity {
         String message=PrivateStore.migrate(this,getSharedPreferences("cart_result",0),"message","cart_result","");
         if(!message.isEmpty()&&messages!=null){PrivateStore.remove(this,"cart_result");append(message,false);}
     }
-    void shoppingGuide(CartWorkflow.Request suggested){shoppingGuide(suggested,"");}
-    void shoppingGuide(CartWorkflow.Request suggested,String restaurantOnly){
+    void shoppingGuide(CartWorkflow.GuideSearch query){
         LinearLayout panel=column();panel.setPadding(d(18),d(8),d(18),d(8));
-        panel.addView(tv("Enter the restaurant or dish. Search checks whether Zomato accepts a direct search. Guide me can locate labels on a screen you share. You choose the branch and tap Add.",14,TEXT));
+        panel.addView(tv("Check the restaurant and dish. VJ can open Zomato or request a search. You choose the branch, tap Add and complete any order yourself.",14,TEXT));
         EditText restaurant=new EditText(this),item=new EditText(this);
         restaurant.setHint("Restaurant name");item.setHint("Dish name");
         for(EditText field:new EditText[]{restaurant,item}){
             field.setSingleLine();field.setSaveEnabled(false);field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});
             panel.addView(field);
         }
-        if(suggested!=null){restaurant.setText(suggested.restaurant());item.setText(suggested.item());}
-        else if(!restaurantOnly.isBlank())restaurant.setText(restaurantOnly);
-        diagnostic("REVIEW",suggested!=null?"guided_dish":restaurantOnly.isBlank()?"guided_manual":"guided_restaurant");
-        ScreenPrivacy.dialog(this).setTitle("Zomato guide").setView(panel)
+        restaurant.setText(query.restaurant());item.setText(query.dish());
+        diagnostic("REVIEW",!query.dish().isBlank()?"guided_dish":query.restaurant().isBlank()?"guided_manual":"guided_restaurant");
+        AlertDialog dialog=ScreenPrivacy.dialog(this).setTitle("Review Zomato search").setView(panel)
             .setNegativeButton("Cancel",(d,w)->diagnostic("CANCELLED","shopping_guide"))
-            .setNeutralButton("Search",(d,w)->{
+            .setNeutralButton("Guide me",null)
+            .setPositiveButton("Open Zomato",(d,w)->{
                 String q=restaurant.getText().toString().trim();
                 if(q.isEmpty())q=item.getText().toString().trim();
                 if(q.isEmpty())openApp(CartWorkflow.TARGET);else searchZomato(q);
-            })
-            .setPositiveButton("Guide me",(d,w)->{
-                try{
-                    String brand=restaurant.getText().toString().trim(),dish=item.getText().toString().trim();
-                    if(brand.isEmpty()!=dish.isEmpty()){screenGuide(brand.isEmpty()?dish:brand);return;}
-                    CartWorkflow.Request r=new CartWorkflow.Request(brand,dish);
-                    diagnostic("HANDOFF","guide_labels");
-                    startActivity(new Intent().setClassName(this,"com.vj.agent.GuideActivity")
-                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("shop",new String[]{r.restaurant(),r.item()}));
-                }catch(IllegalArgumentException e){append("Enter both a restaurant and dish name.",false);}
-            }).show();
+            }).create();
+        dialog.setOnShowListener(ignored->{
+            Button go=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            Button guide=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            android.text.TextWatcher watcher=new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+                public void onTextChanged(CharSequence s,int a,int b,int c){}
+                public void afterTextChanged(android.text.Editable e){
+                    boolean haveName=!restaurant.getText().toString().isBlank()||!item.getText().toString().isBlank();
+                    go.setText(haveName?"Search":"Open Zomato");guide.setVisibility(haveName?View.VISIBLE:View.GONE);
+                }
+            };
+            restaurant.addTextChangedListener(watcher);item.addTextChangedListener(watcher);
+            watcher.afterTextChanged(item.getText());
+            guide.setOnClickListener(v->{
+                String brand=restaurant.getText().toString().trim(),dish=item.getText().toString().trim();
+                if(brand.isEmpty()&&dish.isEmpty())return;
+                dialog.dismiss();
+                if(brand.isEmpty()||dish.isEmpty()){screenGuide(brand.isEmpty()?dish:brand);return;}
+                diagnostic("HANDOFF","guide_labels");
+                startActivity(new Intent().setClassName(this,"com.vj.agent.GuideActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("shop",new String[]{brand,dish}));
+            });
+        });
+        dialog.show();
     }
     void searchZomato(String q){
         PackageManager pm=getPackageManager();
@@ -910,7 +929,7 @@ public class MainActivity extends Activity {
             .setNegativeButton("Cancel",null).show();
     }
     void cartDialog(CartWorkflow.Request suggested){
-        if(BuildConfig.GUIDE){shoppingGuide(suggested);return;}
+        if(BuildConfig.GUIDE){shoppingGuide(suggested==null?new CartWorkflow.GuideSearch("",""):new CartWorkflow.GuideSearch(suggested.restaurant(),suggested.item()));return;}
         if(!BuildConfig.CART_ENABLED){diagnostic("BLOCKED","starter_no_accessibility");append("Cart automation is not included in the reduced-permission starter. You can ask VJ to open Zomato, then select items yourself.",false);return;}
         LinearLayout layout=column();layout.setPadding(d(20),d(5),d(20),d(5));
         TextView info=tv("VJ will search Zomato, select the exact restaurant and menu item, and attempt to add one item. It stops for checkout, payment, uncertain results or customization. VJ screen inspection stays on the device. Zomato itself receives your restaurant and item searches as part of normal use.",13,DIM);layout.addView(info);

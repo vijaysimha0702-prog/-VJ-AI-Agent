@@ -39,6 +39,21 @@ public class CommandsTest{
     if(!"Paradise".equals(CartWorkflow.restaurantOnly("Open Zomato and search for restaurant Paradise.")))throw new AssertionError("restaurant search");
     if(!CartWorkflow.restaurantOnly("Zomato search Paradise and add rice to cart").isEmpty())throw new AssertionError("compound order");
     if(!Commands.voiceRoute("Point to battery")||!Commands.voiceRoute("Remind me in 5 minutes to walk")||Commands.voiceRoute("Send an email"))throw new AssertionError("voice safety");
-    System.out.println("32 command parsing and routing checks passed.");
+    int n=32;
+    for(String phrase:new String[]{"Open Zomato and plac","Open Zomato and place order","Open Zomato and place an order for Chicken Biryani from Paradise.",
+            "Open Zomato and add rice from Cafe to cart","Please open Zomato","Open Wi-Fi settings","Open Zomato and search Paradise","order pizza on Zomato"}){
+        if(!Commands.guideHandoff(phrase))throw new AssertionError("command became a label "+phrase);n++;
+    }
+    for(String phrase:new String[]{"Find Open Zomato","Find Battery","Point to Open Zomato","Tap on Order","Add","Where is Zomato search?","Show me Add",""}){
+        if(Commands.guideHandoff(phrase))throw new AssertionError("label became a command "+phrase);n++;
+    }
+    String order="Open Zomato and place an order for Chicken Biryani from Paradise.";
+    if(!new CartWorkflow.GuideSearch("Paradise","Chicken Biryani").equals(CartWorkflow.guideSearch(order)))throw new AssertionError("order form fields");n++;
+    if(!new CartWorkflow.GuideSearch("","pizza").equals(CartWorkflow.guideSearch("order pizza on Zomato")))throw new AssertionError("dish only");n++;
+    if(!new CartWorkflow.GuideSearch("Cafe","").equals(CartWorkflow.guideSearch("Open Zomato and place order from Cafe")))throw new AssertionError("branch only");n++;
+    if(!new CartWorkflow.GuideSearch("","").equals(CartWorkflow.guideSearch("Open Zomato and place an order")))throw new AssertionError("empty form");n++;
+    if(CartWorkflow.parse(order)!=null)throw new AssertionError("order language must not create an automated add");n++;
+    if(!new CartWorkflow.GuideSearch("","").equals(CartWorkflow.guideSearch("Open Zomato and order pizza then pay")))throw new AssertionError("sensitive instruction");n++;
+    System.out.println(n+" command parsing and routing checks passed.");
   }
 }
