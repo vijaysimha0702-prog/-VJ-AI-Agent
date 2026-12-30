@@ -2,7 +2,7 @@
 
 ## VJ Guide for Android 14+
 
-**Current test build · 2.0 beta 2**. [See each feature, limitation and test boundary](docs/GUIDE.md). Use the Guide debug artifact only after its matching workflow passes. It has no Internet permission or registered accessibility service. Check the Android warning before installing and leave Play Protect enabled. The older build descriptions below are historical.
+**VJ Guide Local · 2.0 beta 3** runs on 64-bit Android 14+ phones. It has its own installation ID, so the previous Guide can remain installed. [Features and installation](docs/GUIDE.md) · [Signing and update procedure](docs/SIGNING.md). Install the privately signed VJ Guide Local APK. GitHub's signing inputs are for developers only. Keep Play Protect enabled. The older descriptions below are historical.
 
 An original native Android personal AI assistant prototype, designed for Android 8+ and initially for a Samsung Galaxy S25 Ultra. This project aims for broader multimodal assistance and user-directed phone automation, not a reproduction of any proprietary interface or model.
 

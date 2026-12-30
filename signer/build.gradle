@@ -1,0 +1,10 @@
+plugins { id 'java' }
+
+dependencies {
+    implementation 'com.android.tools.build:apksig:8.13.2'
+}
+tasks.register('kit', Sync) {
+    from tasks.jar
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('kit')
+}

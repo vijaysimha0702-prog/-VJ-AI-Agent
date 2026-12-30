@@ -7,8 +7,8 @@ android {
         applicationId 'com.vj.agent'
         minSdk 26
         targetSdk 34
-        versionCode 9
-        versionName '2.0.0-beta2'
+        versionCode 10
+        versionName '2.0.0-beta3'
         testInstrumentationRunner 'com.vj.agent.AgentInstrumentation'
     }
     flavorDimensions += 'engine'
@@ -19,6 +19,20 @@ android {
         guide { dimension 'engine'; minSdk 34; applicationIdSuffix '.guide'; buildConfigField 'boolean', 'GUIDE', 'true'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'false' }
         starter { dimension 'engine'; minSdk 26; applicationIdSuffix '.starter'; buildConfigField 'boolean', 'OFFLINE_ONLY', 'true'; buildConfigField 'boolean', 'CART_ENABLED', 'false' }
     }
+    // Separate release identity. A CI debug certificate cannot update earlier Guide betas.
+    // Keep production signing material out of Gradle, Actions, the repo and its caches.
+    buildTypes {
+        personal {
+            initWith release
+            applicationIdSuffix '.local'
+            debuggable false
+            minifyEnabled false
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
+            matchingFallbacks = ['release']
+            if (project.hasProperty('localTest')) signingConfig signingConfigs.debug
+        }
+    }
+    if (project.hasProperty('localTest')) testBuildType 'personal'
     buildFeatures { buildConfig true }
     sourceSets {
         offline.java.srcDirs += 'src/nano/java'

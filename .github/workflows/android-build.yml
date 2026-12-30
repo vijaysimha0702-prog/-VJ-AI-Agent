@@ -44,7 +44,12 @@ jobs:
         run: |
           FLAVOR="${{ matrix.flavor }}"
           CAP="${FLAVOR^}"
-          gradle --no-daemon ":app:assemble${CAP}Debug" ":app:assemble${CAP}DebugAndroidTest"
+          if [[ "$FLAVOR" == guide ]]; then
+            gradle --no-daemon -PlocalTest :app:assembleGuideDebug :app:assembleGuidePersonal :app:assembleGuidePersonalAndroidTest :signer:kit
+            bash tests/verify-signer.sh
+          else
+            gradle --no-daemon ":app:assemble${CAP}Debug" ":app:assemble${CAP}DebugAndroidTest"
+          fi
       - name: Verify the packaged Android signature and record the APK checksum
         run: |
           APK="app/build/outputs/apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk"
@@ -64,7 +69,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 240
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash tests/run-emulator-tests.sh ${{ matrix.flavor }}
+          script: bash tests/run-emulator-tests.sh ${{ matrix.flavor }} personal
       - name: Save test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -73,12 +78,20 @@ jobs:
           path: android-test-output-${{ matrix.flavor }}.txt
           if-no-files-found: ignore
       - name: Upload reduced-permission test APK
-        if: matrix.flavor == 'starter' || matrix.flavor == 'guide'
+        if: matrix.flavor == 'starter'
         uses: actions/upload-artifact@v4
         with:
           name: VJ-Agent-tested-${{ matrix.flavor }}-debug
           path: app/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk
           if-no-files-found: error
+      - name: Save build inputs for private signing
+        if: matrix.flavor == 'guide'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VJ-Local-signing-inputs
+          path: local-signing-kit/
+          if-no-files-found: error
+          retention-days: 14
   nano:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -106,3 +119,52 @@ jobs:
       - name: Compile experimental on-device model flavor
         run: gradle --no-daemon :app:assembleNanoDebug
       # No installation artifact until Nano inference is verified on a compatible phone.
+
+  recent-android:
+    name: Install Guide Local on recent Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android SDK platform
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SM"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          if [ ! -f "$SDK/platforms/android-36/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            "$SM" --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0"
+          fi
+      - name: Detect newest supported Google APIs image and compile the production layout
+        id: setup
+        run: |
+          sdkmanager --list > "$RUNNER_TEMP/available-sdk.txt"
+          if grep -Fq 'system-images;android-37;google_apis;x86_64' "$RUNNER_TEMP/available-sdk.txt"; then
+            echo 'api=37' >> "$GITHUB_OUTPUT"
+          else
+            echo 'api=36' >> "$GITHUB_OUTPUT"
+          fi
+          gradle --no-daemon -PlocalTest :app:assembleGuideDebug :app:assembleGuidePersonal
+          test -c /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sudo chmod 600 /dev/kvm
+      - name: Verify fresh installation, launch and same-key update on recent Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ steps.setup.outputs.api }}
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 300
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tests/test-guide-local.sh

@@ -10,3 +10,12 @@ local.properties
 .DS_Store
 parser-test/
 android-test-output.txt
+*.p12
+*.pfx
+*.key
+*.pass
+*.idsig
+*.pem
+*.aab
+private-signing/
+android-test-output-*.txt

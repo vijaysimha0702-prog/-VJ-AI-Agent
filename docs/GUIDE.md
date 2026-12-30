@@ -1,15 +1,15 @@
-# VJ Guide for Android 14 and newer
+# VJ Guide Local for 64-bit Android 14 and newer
 
 VJ Guide is a private Android assistant. The interaction design follows the [Skydive demonstration](https://openai.com/index/meet-skydive/) and [desktop controls](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows). VJ runs its own Android code. It has no access to Skydive, GPT model weights, ChatGPT account history, or a ChatGPT subscription.
 
 ## Using the app
 
-1. Open **VJ Guide**. Type in the blue bar or tap the microphone. Review the draft and press the up arrow. VJ never runs partial dictation.
+1. Open **VJ Guide Local**. Type in the blue bar or tap the microphone. Review the draft and press the up arrow. VJ never runs partial dictation.
 2. Try **What time is it then open Camera**. Review both commands and tap **Start plan**. Tap **Run step** and check the result before pressing **Done**. The square button stops VJ. It cannot reverse a previous action in another app.
 3. For a screen hint, type **Point to Battery** or select **Screen**. Choose **Start** and grant Android permission to share one app. Use a non-sensitive screen such as Settings. Return via the notification to see the last sampled frame. The preview is a snapshot. The underlying screen may have changed.
 4. **Float** opens a small movable status window on supported phones. Android controls its size and position. Use the notification if floating mode is unavailable. The status shows a region only. The private screen image stays in the full preview.
 5. **Logs** opens local diagnostics. Check **View / export report** before manually saving a copy. Automatic events omit content. Manual notes and device information appear in the unencrypted export. Keep it private.
-6. Use **Menu → Add Quick Settings tile** to request a shortcut. Use **Menu → Settings → Delete all local private data** to reset the vault. Avoid deleting the app to resolve an update conflict. CI debug signing keys can change.
+6. Use **Menu → Add Quick Settings tile** to request a shortcut. Use **Menu → Settings → Delete all local private data** to reset the vault. Leave earlier VJ apps installed to preserve their data. The new app has a separate vault. [Installation and updates](SIGNING.md).
 
 ## Feature comparison
 

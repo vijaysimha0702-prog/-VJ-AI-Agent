@@ -7,8 +7,15 @@ if ! adb get-serialno | grep -q '^emulator-'; then
     echo "Use a disposable Android emulator for these tests." >&2
     exit 2
 fi
-adb install -r "app/build/outputs/apk/$FLAVOR/debug/app-$FLAVOR-debug.apk"
-adb install -r "app/build/outputs/apk/androidTest/$FLAVOR/debug/app-$FLAVOR-debug-androidTest.apk"
+if [[ "$FLAVOR" == guide && "${2:-}" == personal ]]; then
+    PACKAGE=com.vj.agent.guide.local
+    bash tests/test-guide-local.sh
+    adb shell am force-stop "$PACKAGE"
+    adb install -r app/build/outputs/apk/androidTest/guide/personal/app-guide-personal-androidTest.apk
+else
+    adb install -r "app/build/outputs/apk/$FLAVOR/debug/app-$FLAVOR-debug.apk"
+    adb install -r "app/build/outputs/apk/androidTest/$FLAVOR/debug/app-$FLAVOR-debug-androidTest.apk"
+fi
 adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
 EXTRA=()
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then EXTRA=(-e vj_ci emulator); fi

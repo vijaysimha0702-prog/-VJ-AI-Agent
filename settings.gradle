@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name='VJAgent'
 include ':app'
+include ':signer'
