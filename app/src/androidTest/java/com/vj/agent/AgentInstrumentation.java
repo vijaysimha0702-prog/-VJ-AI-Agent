@@ -85,6 +85,108 @@ public class AgentInstrumentation extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    private String foreground(){
+        AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+        return root==null?"":String.valueOf(root.getPackageName());
+    }
+    private void back(){
+        getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+    }
+    private void returnTo(MainActivity main) throws Exception {
+        runOnMainSync(()->main.startActivity(new Intent(main,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP)));
+        until(()->foreground().equals(main.getPackageName())&&main.hasWindowFocus(),"Return to VJ failed");
+    }
+    private void guideActions(MainActivity main,Context c)throws Exception{
+        submit(main,"Open WhatsApp then open YouTube");
+        clickButton("Start plan");
+        until(()->main.plan!=null,"App plan not started");
+        assertTrue(main.plan.steps.equals(Arrays.asList("Open WhatsApp","open YouTube")),"App targets changed");
+        clickButton("Run step");
+        until(()->response(main).contains("couldn't find")&&!main.plan.waiting,"Missing WhatsApp incorrectly marked successful");
+        submit(main,"Change step to Open Wi-Fi settings");
+        until(()->main.plan.current().equals("Open Wi-Fi settings"),"New instruction not applied");
+        clickButton("Run step");
+        until(()->foreground().equals("com.android.settings"),"Android Wi-Fi settings did not come to foreground");
+        returnTo(main);
+        clickButton("Done");until(()->main.plan.index==1,"Step 2 not offered");
+        clickButton("Stop");until(()->main.plan==null,"Stop didn't cancel YouTube");
+        mark("Missing WhatsApp blocks progress, revision opens real Wi-Fi settings, Stop cancels YouTube");
+
+        submit(main,"Remind me in 10 minutes to fill my timesheet then open Camera");
+        clickButton("Start plan");until(()->main.plan!=null,"Reminder plan not ready");
+        clickButton("Run step");clickButton("Cancel");
+        until(()->!main.plan.waiting&&response(main).contains("cancelled"),"Cancelled step was confirmable");
+        assertTrue(ReminderStore.list(c).length()==0,"Cancelled reminder was stored");
+        clickButton("Stop");until(()->main.plan==null,"Plan not stopped");
+        mark("Cancelling a reminder keeps the plan on the same step");
+
+        submit(main,"Draft a message This is a test");
+        clickButton("Cancel");idle();
+        assertTrue(foreground().equals(c.getPackageName()),"Cancelled draft left app");
+        submit(main,"Dial 1234567890");clickButton("Cancel");idle();
+        submit(main,"Create a calendar event for Review");clickButton("Cancel");idle();
+        assertTrue(foreground().equals(c.getPackageName()),"Draft left app without approval");
+        mark("Message, dialer and calendar drafts offer cancellation before handoff");
+        Intent maps=capture(main,()->{main.input.setText("Directions to Hyderabad");main.submitInput();},"maps");
+        Intent videos=capture(main,()->{main.input.setText("Search YouTube for Java & Spring");main.submitInput();},"youtube");
+        assertTrue(maps.getDataString().equals("geo:0,0?q=Hyderabad")&&videos.getData().getQueryParameter("search_query").equals("Java & Spring"),"Search arguments changed");
+        mark("Maps and YouTube handoff intents encode the query");
+        runOnMainSync(()->main.onRequestPermissionsResult(61,new String[]{Manifest.permission.RECORD_AUDIO},new int[]{PackageManager.PERMISSION_DENIED}));
+        assertTrue(response(main).contains("Microphone permission denied")&&main.localRecognizer==null,"Mic denial missing");
+        mark("Simulated microphone denial leaves typing available");
+        String prompt="PRIVATE_TEST_INSTRUCTION";
+        AtomicReference<String> generated=new AtomicReference<>();
+        AiEngine saved=main.nano;
+        int oldStatus=main.modelStatus;
+        CountDownLatch entered=new CountDownLatch(1),released=new CountDownLatch(1);
+        runOnMainSync(()->{
+            main.privateWrite("instructions",prompt);
+            main.nano=new AiEngine(){
+                public int status(){return AVAILABLE;}
+                public void download(Progress p){}
+                public String generate(String text,String image)throws Exception{
+                    generated.set(text);
+                    if(text.contains("Cancel my next answer")){
+                        entered.countDown();
+                        try{released.await(12,TimeUnit.SECONDS);}catch(InterruptedException ex){}
+                        return "STALE_RESPONSE";
+                    }
+                    return "Fixture on device";
+                }
+            };main.modelStatus=AiEngine.AVAILABLE;
+        });
+        submit(main,"Explain my lesson");
+        until(()->response(main).equals("Fixture on device"),"Local engine integration failed");
+        assertTrue(generated.get().contains(prompt)&&!DiagnosticLog.report(c).contains(prompt),"Preferences missing or logged");
+        submit(main,"Cancel my next answer");
+        assertTrue(entered.await(12,TimeUnit.SECONDS),"Fake model didn't start");
+        runOnMainSync(()->main.send.performClick());released.countDown();
+        main.worker.submit(()->{}).get(12,TimeUnit.SECONDS);idle();
+        assertTrue(!main.busy&&!response(main).contains("STALE_RESPONSE"),"Stale model output rendered");
+        runOnMainSync(()->{main.nano=saved;main.modelStatus=oldStatus;main.privateRemove("instructions");main.checkModel(false);});
+        mark("Mock on-device AI applies private instructions and discards replies after Stop");
+    }
+    private void liveAlarm(MainActivity main,Context c)throws Exception{
+        submit(main,"Remind me in 8 seconds to check delivery");
+        clickButton("Schedule");
+        until(()->ReminderStore.list(c).length()==1,"Short alarm not registered");
+        int expected=ReminderStore.list(c).getJSONObject(0).getInt("id");
+        long deadline=SystemClock.elapsedRealtime()+100_000;
+        while(SystemClock.elapsedRealtime()<deadline){
+            for(android.service.notification.StatusBarNotification event:c.getSystemService(NotificationManager.class).getActiveNotifications()){
+                if(event.getId()==expected&&"check delivery".equals(event.getNotification().extras.getString(Notification.EXTRA_TEXT))){
+                    until(()->ReminderStore.list(c).length()==0,"Delivered alarm still pending");
+                    c.getSystemService(NotificationManager.class).cancel(expected);
+                    mark("Android AlarmManager delivers a real scheduled notification without invoking receiver in test");
+                    return;
+                }
+            }
+            SystemClock.sleep(250);
+        }
+        throw new AssertionError("Alarm did not arrive in the emulator test window");
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         MainActivity a=null;
@@ -119,7 +221,15 @@ public class AgentInstrumentation extends Instrumentation {
             clickButton("Pause");until(()->main.plan.paused,"Pause failed");
             clickButton("Resume");until(()->!main.plan.paused,"Resume failed");
             clickButton("Done");until(()->main.plan.index==1,"Step failed");
-            clickButton("Stop");until(()->main.plan==null,"Stop failed");
+            if(BuildConfig.GUIDE){
+                clickButton("Run step");
+                until(()->foreground().toLowerCase(Locale.ROOT).contains("camera"),"Camera did not reach foreground. Active package "+foreground());
+                returnTo(main);
+                clickButton("Done");until(()->main.plan==null,"Camera plan not finished");
+                assertTrue(response(main).contains("confirmed all steps"),"Missing plan completion");
+                mark("Time plan opens real Camera, returns to VJ and waits for Done");
+                guideActions(main,c);
+            }else {clickButton("Stop");until(()->main.plan==null,"Stop failed");}
             mark("Reviewed plan, manual verification, pause, resume and stop");
             Intent search=capture(main,()->{main.input.setText("Search for Java");main.send.performClick();},"search");
             assertTrue(Intent.ACTION_VIEW.equals(search.getAction()) && search.getDataString().contains("q=Java"),"Wrong browser intent");
@@ -127,11 +237,11 @@ public class AgentInstrumentation extends Instrumentation {
 
             Intent timer=capture(main,()->{main.input.setText("Can you set a 5-minute timer?");main.send.performClick();},"timer");
             assertTrue(AlarmClock.ACTION_SET_TIMER.equals(timer.getAction()) && timer.getIntExtra(AlarmClock.EXTRA_LENGTH,0)==300&&!timer.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true),"Wrong timer intent");
-            mark("Timer opens Clock with confirmation and correct duration");
+            mark("Timer intent targets Clock with confirmation and correct duration");
 
             Intent alarm=capture(main,()->{main.input.setText("Alarm at 7:30 pm");main.send.performClick();},"alarm");
             assertTrue(AlarmClock.ACTION_SET_ALARM.equals(alarm.getAction())&&alarm.getIntExtra(AlarmClock.EXTRA_HOUR,0)==19&&alarm.getIntExtra(AlarmClock.EXTRA_MINUTES,0)==30,"Wrong alarm time");
-            mark("Alarm opens Clock with correct hour and minute");
+            mark("Alarm intent targets Clock with correct hour and minute");
 
             List<ResolveInfo> installed=c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);
             ResolveInfo other=null;
@@ -140,7 +250,7 @@ public class AgentInstrumentation extends Instrumentation {
             final String packageName=other.activityInfo.packageName;
             Intent open=capture(main,()->{main.input.setText("Open "+packageName);main.send.performClick();},"app open");
             assertTrue(open.getComponent()!=null&&packageName.equals(open.getComponent().getPackageName()),"Wrong app component");
-            mark("Installed app command resolves and launches target component");
+            mark("Installed app command resolves target intent");
 
             if(!BuildConfig.OFFLINE_ONLY){
             Intent speech=capture(main,main::externalVoice,"voice");
@@ -186,18 +296,19 @@ public class AgentInstrumentation extends Instrumentation {
             mark("Text export chooser intent");
 
             JSONArray old=ReminderStore.list(c);
-            submit(main,"Remind me in 2 minutes to test VJ");
+            long beforeReminder=System.currentTimeMillis();submit(main,"Remind me in 10 minutes to fill my timesheet");
             clickButton("Schedule");
             until(()->ReminderStore.list(c).length()==old.length()+1,"Reminder not scheduled");
             JSONObject reminder=ReminderStore.list(c).getJSONObject(0);
-            assertTrue("test VJ".equals(reminder.getString("label"))&&reminder.getLong("when")>System.currentTimeMillis(),"Reminder values wrong");
+            assertTrue("fill my timesheet".equals(reminder.getString("label"))&&reminder.getLong("when")>=beforeReminder+600000&&reminder.getLong("when")<=System.currentTimeMillis()+600000,"Reminder values wrong");
             int id=reminder.getInt("id");
             PendingIntent existing=PendingIntent.getBroadcast(c,id,new Intent(c,ReminderReceiver.class).putExtra("id",id),PendingIntent.FLAG_NO_CREATE|PendingIntent.FLAG_IMMUTABLE);
             assertTrue(existing!=null,"Alarm PendingIntent absent");
-            mark("Reminder UI confirmation persists reminder and creates alarm");
+            mark("Timesheet reminder saves correct 10-minute deadline and alarm pending intent");
 
             ReminderStore.remove(c,id);assertTrue(ReminderStore.list(c).length()==0,"Reminder cancellation failed");
             mark("Reminder cancellation clears storage");
+            if(BuildConfig.GUIDE)liveAlarm(main,c);
             int notificationId=ReminderStore.add(c,"CI notification fixture",System.currentTimeMillis()+60_000);
             String linked=ReminderStore.list(c).getJSONObject(0).getString("run");
             runOnMainSync(()->new BootReceiver().onReceive(c,new Intent(Intent.ACTION_BOOT_COMPLETED)));
@@ -205,7 +316,7 @@ public class AgentInstrumentation extends Instrumentation {
             until(()->Arrays.stream(c.getSystemService(NotificationManager.class).getActiveNotifications()).anyMatch(n->n.getId()==notificationId),"Notification not delivered");
             assertTrue(ReminderStore.list(c).length()==0,"Fired reminder still saved");
             c.getSystemService(NotificationManager.class).cancel(notificationId);
-            mark("Reminder receiver posts a real Android notification and clears completed entry");
+            mark("Manually invoked reminder receiver posts a real Android notification and clears completed entry");
 
             JSONArray logs=DiagnosticLog.entries(c);
             Set<String> phases=new HashSet<>();

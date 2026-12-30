@@ -5,7 +5,7 @@ import java.time.*;
 final class Commands {
     record Tool(String type,String arg,long time) {}
     static Tool parse(String input, ZonedDateTime now){
-        String s=input.trim().replaceFirst("(?i)^(?:(?:hey |hi )?vj[, ]+)?(?:(?:can|could|would) you )?(?:please )?","").trim();
+        String s=input.trim().replaceAll("\\s+"," ").replaceFirst("(?i)^(?:(?:hey |hi )?vj[, ]+)?(?:(?:can|could|would) you )?(?:please )?","").trim();
         Matcher m;
         if(s.matches("(?i)(?:hi|hello|hey|help|what can you do)[?!.]*"))return new Tool("help","",0);
         if(s.matches("(?i)(?:what(?:'s| is) (?:the )?(?:current )?(?:time|date)|what time is it|today's date|time|date)[?!.]*"))
@@ -14,7 +14,23 @@ final class Commands {
             .replaceFirst("(?i)^set (?:a )?reminder (?:for )?","remind me ");
         if(s.matches("(?i)^(?:set |timer |alarm |remind me |show reminders|my reminders).*"))
             s=s.replaceFirst("[.!?]$","").replaceFirst("(?i)(\\d)\\s*mins?\\b","$1 minutes").replaceFirst("(?i)(\\d)\\s*secs?\\b","$1 seconds").replaceFirst("(?i)(\\d)\\s*hrs?\\b","$1 hours");
-        m=Pattern.compile("(?i)^(?:open|launch)\\s+(.+)$").matcher(s);if(m.matches())return new Tool("open",m.group(1).trim().replaceFirst("[?!.]$",""),0);
+        m=Pattern.compile("(?i)^(?:find (?:on (?:google )?maps |directions to )|directions to |navigate to |map )(.+)$").matcher(s);
+        if(m.matches())return new Tool("map",m.group(1).trim(),0);
+        m=Pattern.compile("(?i)^(?:search (?:on )?youtube(?: for)? |youtube )(.+)$").matcher(s);
+        if(m.matches())return new Tool("youtube",m.group(1).trim(),0);
+        m=Pattern.compile("(?i)^(?:dial|call) (\\+?[0-9][0-9 -]{2,21})$").matcher(s);
+        if(m.matches())return new Tool("dial",m.group(1).replaceAll("[- ]",""),0);
+        m=Pattern.compile("(?i)^(?:draft (?:a )?(?:text|message)|compose (?:a )?message)\\s+(.+)$").matcher(s);
+        if(m.matches())return new Tool("message",m.group(1).trim(),0);
+        m=Pattern.compile("(?i)^(?:create |add |draft )(?:a )?calendar event(?: for)?\\s+(.+)$").matcher(s);
+        if(m.matches())return new Tool("calendar",m.group(1).trim(),0);
+        m=Pattern.compile("(?i)^(?:show |open )?(wi-?fi|bluetooth|display|notification|sound|battery|app) settings[.!?]?$").matcher(s);
+        if(m.matches())return new Tool("settings",m.group(1).toLowerCase(Locale.ROOT).replace("-",""),0);
+        m=Pattern.compile("(?i)^(?:open|launch)\\s+(.+)$").matcher(s);
+        if(m.matches()){
+            String name=m.group(1).replaceFirst("[?!.]+$","").trim();
+            return name.isEmpty()?new Tool("error","Enter the name of an app.",0):new Tool("open",name,0);
+        }
         m=Pattern.compile("(?i)^(?:search(?: for)?|google|look up)\\s+(.+)$").matcher(s);if(m.matches())return new Tool("search",m.group(1).trim(),0);
         if(s.equalsIgnoreCase("show reminders")||s.equalsIgnoreCase("my reminders"))return new Tool("list","",0);
         m=Pattern.compile("(?i)^(?:set (?:a )?)?timer(?: for)? (\\d{1,5})\\s*(seconds?|minutes?|hours?)$").matcher(s);
